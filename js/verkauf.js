@@ -28,7 +28,7 @@ export function vorschlag(e, r = REGELN) {
 export const verkaufspreis = (e, r) => (e.vpreis > 0 ? e.vpreis : vorschlag(e, r) ?? (e.eigen > 0 ? e.eigen : null));
 
 const teile = (e) => String(e.variante).split('-');
-const erste = (e) => String(e.variante).includes('1st-edition');
+const erste = (e) => /1st[- ]edition/i.test(e.variante);
 export function hinweise(e) {
   const h = [];
   if (!e.preis?.produkt) h.push('keine Cardmarket-Nummer');
@@ -45,17 +45,31 @@ export const nachSets = (l) => {
     .map(([set, k]) => [set, k.sort((a, b) => a.nr.localeCompare(b.nr, 'de', { numeric: true }) || a.name.localeCompare(b.name, 'de'))]);
 };
 
-/** Datei für „Import a file“ bei TCG PowerTools. {text, zeilen, ohne: [nicht übertragbare Einträge]} */
-export function powertools(l, r) {
+// Folien-Muster in der Schreibweise von finishType. Quelle: PowerTools-Ausgabe von „mault“, nicht von PowerTools selbst dokumentiert.
+const MUSTER = {
+  pokeball: 'Pokeball', masterball: 'Masterball', energy: 'Energy', friendball: 'Friendball', duskball: 'Duskball', loveball: 'Loveball', quickball: 'Quickball',
+  'team-rocket': 'TeamRocket', cosmos: 'Cosmos', 'cracked-ice': 'IceCracked', galaxy: 'Galaxy', rainbow: 'Rainbow', gold: 'Gold', tinsel: 'Tinsel', mirror: 'Mirror', starlight: 'Starlight',
+};
+/** z. B. Regular, Holo, ReverseHolo, ReversePokeballHolo; '' wenn keine Art passt */
+export function folie(e) {
+  const art = teile(e)[0], m = Object.keys(MUSTER).find((k) => String(e.variante).endsWith('-' + k));
+  return art === 'normal' ? 'Regular' : art === 'holo' ? `${MUSTER[m] ?? ''}Holo` : art === 'reverse' ? `Reverse${MUSTER[m] ?? ''}Holo` : '';
+}
+
+/**
+ * Datei für „Import a file“ bei TCG PowerTools, aufgebaut wie deren Beispieldatei (BOM, Zeilenende LF, true/false, Preis in Euro).
+ * englisch(e) liefert {name, set}; deutsche Namen kennt PowerTools nicht. {text, zeilen, ohne: [nicht übertragbare Einträge]}
+ */
+export function powertools(l, r, englisch = () => ({})) {
   const alle = nachSets(l).flatMap(([, k]) => k), geht = (e) => e.preis?.produkt && SPRACHE[e.sprache];
-  const z = (t) => (/[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
-  const zeilen = alle.filter(geht).map((e) => [
-    e.preis.produkt, stueck(e), z((!e.asien && e.en) || ''),   // die Nummer entscheidet; nur englische Namen kennt PowerTools
-    e.zustand, SPRACHE[e.sprache], erste(e) ? 'true' : '', teile(e)[0] === 'reverse' ? 'true' : '', '',
-    verkaufspreis(e, r)?.toFixed(2) ?? '', '',          // comment wäre für Käufer sichtbar
-  ].join(','));
+  const z = (t) => (/[",\r\n]/.test(t ?? '') ? `"${t.replace(/"/g, '""')}"` : t ?? '');
+  const zeilen = alle.filter(geht).map((e) => {
+    const en = englisch(e);
+    return [e.preis.produkt, stueck(e), z(en.name), z(en.set), z(String(e.nr ?? '').split('/')[0]), e.zustand, SPRACHE[e.sprache], erste(e), teile(e)[0] === 'reverse', false,
+      verkaufspreis(e, r)?.toFixed(2) ?? '', '', folie(e), ''].join(',');   // comment wäre für Käufer sichtbar
+  });
   return {
-    text: ['cardmarketId,quantity,name,condition,language,isFirstEd,isReverseHolo,isSigned,price,comment', ...zeilen].join('\r\n') + '\r\n',
+    text: '\ufeff' + ['cardmarketId,quantity,name,set,cn,condition,language,isFirstEd,isReverseHolo,isSigned,price,comment,finishType,buyPrice', ...zeilen].join('\n'),
     zeilen: zeilen.length, ohne: alle.filter((e) => !geht(e)),
   };
 }

@@ -43,7 +43,7 @@ try {
   await s.waitForFunction(() => /^5 Karten.*81,52/.test(document.querySelector('#v-summe').textContent));
   if (bilder) { await s.screenshot({ path: `${bilder}/verkauf.png` }); await s.locator('#v-tab').scrollIntoViewIfNeeded(); await s.screenshot({ path: `${bilder}/verkauf-unten.png` }); }
   const laden = async (k) => { const [d] = await Promise.all([s.waitForEvent('download'), s.click(k)]); return readFile(await d.path(), 'utf8'); };
-  const pt = await laden('#v-pt'); console.log(pt); assert.match(pt, /806491,1,Umbreon,NM,German,,true,,80\.50,/); assert.equal(pt.trim().split('\r\n').length, 3);
+  const pt = await laden('#v-pt'); console.log(pt); assert.match(pt, /806491,1,Umbreon,Prismatic Evolutions,059,NM,German,false,true,false,80\.50,,ReverseMasterballHolo,/); assert.equal(pt.trim().split('\n').length, 3);
   const tab = await laden('#v-tab'); console.log(tab); assert.equal(tab.split('\r\n').length, 4); assert.match(await s.textContent('#v-hinweis'), /Testkarte/);
   await s.click('[data-zu]'); await s.reload(); await s.click('[data-ziel=sammlung]'); await s.click('#verkaufen');
   assert.match(await s.textContent('#v-summe'), /^5 Karten.*81,52/); await s.click('[data-zu]');
