@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kartenscanner</title>
+<meta name="description" content="Pokémonkarten mit dem Handy scannen, erkennen und mit Cardmarket-Preisen sammeln.">
+<meta name="theme-color" content="#101c2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Karten">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="scannen" class="ansicht">
+  <div id="sucher">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="rahmen"><i></i><i></i><i></i><i></i></div>
+    <p id="hinweis" role="status">Lade Kartendaten …</p>
+    <button id="start" class="haupt" hidden>Kamera starten</button>
+    <div id="werkzeuge">
+      <button id="licht" hidden aria-pressed="false">Licht</button>
+      <label class="knopf">Foto wählen<input id="foto" type="file" accept="image/*"></label>
+      <button id="handsuche">Suchen</button>
+    </div>
+  </div>
+  <section id="ergebnis" aria-live="polite"></section>
+</main>
+
+<main id="sammlung" class="ansicht" hidden>
+  <header>
+    <div><p id="summe">0,00 €</p><p id="anzahl">Noch keine Karten</p></div>
+    <button id="mehr">Sichern</button>
+  </header>
+  <div id="filter">
+    <input id="filtertext" type="search" placeholder="Suchen" aria-label="In der Sammlung suchen">
+    <select id="sortierung" aria-label="Sortieren">
+      <option value="neu">Neueste zuerst</option>
+      <option value="wert">Wertvollste zuerst</option>
+      <option value="name">Name</option>
+      <option value="set">Set und Nummer</option>
+    </select>
+  </div>
+  <p id="stand"></p>
+  <ul id="liste"></ul>
+</main>
+
+<nav>
+  <button data-ziel="scannen" aria-current="page">Scannen</button>
+  <button data-ziel="sammlung">Sammlung</button>
+</nav>
+
+<dialog id="blatt"><div id="blattinhalt"></div></dialog>
+<p id="meldung" role="status" hidden></p>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

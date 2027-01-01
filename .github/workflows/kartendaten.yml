@@ -1,0 +1,28 @@
+# Holt jede Woche neu erschienene Karten und ergänzt die Erkennungsdaten.
+name: Kartendaten aktualisieren
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: kartendaten
+jobs:
+  aktualisieren:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node werkzeug/datenbank.mjs
+      - name: Änderungen speichern
+        run: |
+          git add daten
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Kartendaten aktualisiert'
+          git push
