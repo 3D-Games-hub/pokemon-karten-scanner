@@ -1,0 +1,66 @@
+// Prüft Stopp, Abbrechen und den Preis nach einem Sprachwechsel von Hand.
+// Aufruf: node test/sprache-browser.mjs [Bildordner]   (braucht playwright und Netz)
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+import assert from 'node:assert/strict';
+const { chromium } = createRequire(process.env.PLAYWRIGHT ?? import.meta.url)('playwright');
+const wurzel = new URL('../', import.meta.url), bilder = process.argv[2];
+const typen = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const server = createServer(async (q, r) => {
+  const p = new URL(q.url, 'http://x').pathname.replace(/^\/$/, '/index.html');
+  try { const c = await readFile(new URL('.' + p, wurzel)); r.writeHead(200, { 'content-type': typen[extname(p)] ?? 'application/octet-stream' }); r.end(c); } catch { r.writeHead(404); r.end(); }
+});
+await new Promise((ja) => server.listen(0, ja));
+const br = await chromium.launch({ proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+try {
+  const s = await (await br.newContext({ viewport: { width: 390, height: 844 }, permissions: ['camera'], serviceWorkers: 'block' })).newPage();
+  const fehler = []; s.on('pageerror', (e) => fehler.push(e.message));
+  const foto = (n) => bilder && s.screenshot({ path: `${bilder}/${n}.png` });
+  await s.goto(`http://localhost:${server.address().port}/`);
+  const bereit = () => s.waitForFunction(() => /Bereit|Karte in den Rahmen|stillhalten/.test(document.querySelector('#hinweis').textContent));
+  await bereit();
+  const holen = async (suche, nr) => {
+    await s.click('#handsuche'); await s.fill('#s-text', suche); await s.locator('.treffer button', { hasText: nr }).first().click();
+    await s.waitForSelector('#f-spr');
+  };
+  const preis = () => s.textContent('#ergebnis .preis'), ort = () => s.textContent('#ergebnis .fund .neben');
+
+  await holen('Nachtara 059/131', '059/131'); const de = await preis();
+  await s.selectOption('#f-spr', 'en'); await s.waitForSelector('#f-spr:not([disabled])'); assert.equal(await preis(), de); assert.match(await ort(), /059\/131/);
+  await s.selectOption('#f-spr', 'ja');
+  await s.waitForFunction(() => document.querySelector('#blatt').open || /^SV/.test(document.querySelector('#ergebnis .fund .neben').textContent));
+  await s.waitForFunction(() => /^SV/.test(document.querySelector('#ergebnis .fund .neben').textContent));
+  assert.equal(await s.inputValue('#f-spr'), 'ja'); console.log('de/en', de, '-> ja', await ort(), await preis()); await foto('sprache-panel');
+
+  // in den Details zurück auf Deutsch
+  await s.click('#f-mehr'); await s.selectOption('#d-spr', 'de');
+  await s.waitForFunction(() => document.querySelector('.treffer') || !/SV8a|SV/.test(document.querySelector('#blatt .kopf .neben').textContent));
+  if (await s.locator('#blatt .treffer').count()) await s.locator('.treffer button', { hasText: '059/131' }).click();
+  await s.waitForFunction(() => /059\/131/.test(document.querySelector('#blatt .kopf .neben')?.textContent)); assert.equal(await s.inputValue('#d-spr'), 'de');
+  assert.equal(await s.textContent('#blatt .preis'), de); await s.click('[data-zu]');
+  await s.waitForFunction(() => /059\/131/.test(document.querySelector('#ergebnis .fund .neben')?.textContent));
+  await s.click('#f-weg');
+
+  // mehrere Ausgaben: Abbrechen ändert nichts, Auswählen wechselt Karte und Preis
+  await holen('キチキギス 076/187', '076/187'); await s.selectOption('#f-spr', 'de'); await s.waitForSelector('#blatt .treffer button');
+  console.log('Auswahl:', (await s.locator('.treffer button').allTextContents()).join(' | ')); await foto('sprachwahl');
+  await s.click('[data-zu]'); await s.waitForSelector('#f-spr:not([disabled])'); assert.equal(await s.inputValue('#f-spr'), 'ja'); assert.match(await ort(), /076\/187/);
+  await s.selectOption('#f-spr', 'de'); await s.locator('.treffer button', { hasText: '045/131' }).click();
+  await s.waitForFunction(() => /045\/131/.test(document.querySelector('#ergebnis .fund .neben').textContent)); console.log('ja -> de', await ort(), await preis());
+
+  // früher nur im Sprachfeld umgestellter Eintrag: Preis lässt sich nachholen
+  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; o.delete(e.key); e.sprache = 'ja'; e.key = [e.id, e.variante, e.sprache, e.zustand].join('|'); o.put(e).onsuccess = ja; }; }; }));
+  await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); assert.equal(await s.locator('#liste button').count(), 1);
+  await s.locator('#liste button').first().click(); await s.click('#d-passt');
+  await s.waitForFunction(() => document.querySelector('.treffer') || /SV/.test(document.querySelector('#blatt .kopf .neben').textContent));
+  console.log('Nachholen:', (await s.locator('#blatt .treffer button').allTextContents()).join(' | ')); if (await s.locator('#blatt .treffer').count()) await s.locator('.treffer button', { hasText: '076/187' }).click();
+  await s.waitForFunction(() => /^SV/.test(document.querySelector('#blatt .kopf .neben')?.textContent)); assert.equal(await s.locator('#d-passt').count(), 0); await s.click('[data-zu]');
+
+  // Stopp beendet die Kamera und führt zur Sammlung
+  await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])'); await foto('stopp'); await s.click('#stopp');
+  assert.ok(await s.isVisible('#sammlung')); assert.equal(await s.evaluate(() => document.querySelector('#video').srcObject), null);
+  await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])');
+  assert.deepEqual(fehler, []); console.log('ok');
+} finally { await br.close(); server.close(); }

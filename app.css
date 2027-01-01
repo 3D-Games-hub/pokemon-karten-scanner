@@ -33,7 +33,8 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 #hinweis { position: absolute; top: calc(env(safe-area-inset-top) + 54px); left: 12px; right: 12px; text-align: center; text-shadow: 0 1px 4px #000; }
 #start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 #werkzeuge { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; }
-#werkzeuge button, #werkzeuge .knopf { background: #101c2bcc; color: #fff; border-color: #ffffff40; }
+#werkzeuge { gap: 6px; }
+#werkzeuge button, #werkzeuge .knopf { padding: 0 10px; white-space: nowrap; background: #101c2bcc; color: #fff; border-color: #ffffff40; }
 #werkzeuge [aria-pressed=true] { background: var(--gelb); color: var(--aufgelb); }
 #foto { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
@@ -48,6 +49,8 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 .zeile { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
 .zeile > button { flex: 1; }
 .zeile > button { padding: 0 6px; flex: 1 1 auto; white-space: nowrap; font-size: 15px; }
+#f-spr { float: right; width: auto; max-width: 50%; min-height: 40px; margin-left: 8px; }
+.titel { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; margin-top: 8px; }
 .chips button { flex: 0 0 auto; flex-direction: column; line-height: 1.2; font-size: 14px; padding: 4px 12px; }
 .chips [aria-pressed=true] { background: var(--gelb); color: var(--aufgelb); border-color: transparent; }

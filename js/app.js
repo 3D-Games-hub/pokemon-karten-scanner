@@ -92,7 +92,7 @@ async function preisHolen(key) {
   const { ausfuehrungen: l } = await karteLaden(e.id);
   const jetzt = sammlung.get(key); if (!jetzt) return null;      // inzwischen entfernt
   const v = l.find((a) => a.id === jetzt.variante) ?? (jetzt.variante === '?' ? l[0] : null);
-  return umstellen(key, v ? { variante: v.id, varianteName: v.name, preis: v.preis, geprueft: Date.now() } : { geprueft: Date.now() });
+  return umstellen(key, v ? { variante: v.id, varianteName: v.name, preis: preisFuer(jetzt, v), geprueft: Date.now() } : { geprueft: Date.now() });
 }
 let aktualisiert = false;
 async function preiseAuffrischen() {
@@ -114,14 +114,70 @@ async function preiseAuffrischen() {
   if (fehl) melden(`${fehl} Preise nicht erreichbar, letzter Stand bleibt`);
 }
 
+// Vorgabe für die nächsten Scans; asiatische Karten bringen ihre Sprache selbst mit
+const spracheMerken = (s) => { if (!istAsiatisch(s)) merken('sprache', s); };
 const neuerEintrag = (k) => {
   const e = { id: k.id, set: k.set, setName: k.setName, nr: nummer(k), name: k.name, en: k.en, asien: k.asien, bild: k.bild, variante: '?', varianteName: '', sprache: !k.asien ? k.sprache ?? gemerkt('sprache', 'de') : modus === 'zh' || !k.ja ? 'zh' : 'ja', zustand: gemerkt('zustand', 'NM'), preis: null, geprueft: 0 };
   e.key = speicher.schluessel(e);
   return e;
 };
 
+/* ---------- Sprache von Hand ändern ---------- */
+const istAsiatisch = (sprache) => ['ja', 'zh', 'ko'].includes(sprache);
+const passtNicht = (e) => istAsiatisch(e.sprache) !== !!e.asien && !e.fremd;
+/** Ohne gefundene Ausgabe in der Sprache der Karte wäre der Preis der anderen Ausgabe falsch */
+const preisFuer = (e, v) => (e.fremd ? null : v.preis);
+
+/** Karten der anderen Sprachgruppe mit demselben Motiv */
+async function andereAusgaben(e, sprache) {
+  const k = karten.find((x) => x.id === e.id);
+  if (!bereit || !k?.merkmale.length) return [];
+  const { liste } = await fragen({ art: 'verwandte', von: k.merkmale });
+  const gruppe = MODI[sprache === 'zh' ? 'zh' : istAsiatisch(sprache) ? 'ja' : 'west'];
+  const l = [...new Map(liste.flatMap((i) => anVektor[i]).filter(gruppe).map((x) => [x.id, x])).values()];
+  const gleicherName = l.filter((x) => x.name === k.name);
+  // Ausgaben mit eigenem Bild sind gesichert, die übrigen nur über das Motiv zugeordnet
+  const geraten = (x) => x.asien && !x.merkmale.some((v) => istAsien[v]);
+  return (gleicherName.length ? gleicherName : l).sort((a, b) => geraten(a) - geraten(b)).slice(0, 20);
+}
+/** Nachfragen, wenn es mehrere Ausgaben gibt. null = abgebrochen */
+function ausgabeWaehlen(liste, sprache) {
+  return new Promise((ja) => {
+    blattZeigen(`<div class="kopf"><div><h2>Welche Ausgabe ist es?</h2><p class="neben">${esc(SPRACHEN[sprache])}. Die Nummer steht unten auf der Karte.</p></div><button data-zu>Abbrechen</button></div>
+      <ul class="treffer">${liste.map((k) => `<li><button data-i="${k.i}"><img loading="lazy" src="${esc(bildUrl(k.bild))}" alt=""><span>${esc(k.name)}<small>${esc(nummer(k))}, ${esc(k.setName)}</small></span></button></li>`).join('')}</ul>`);
+    let fertig = false;
+    const ende = (k) => { if (fertig) return; fertig = true; blatt.removeEventListener('close', zu); ja(k); };
+    const zu = () => ende(null);
+    blatt.addEventListener('close', zu);
+    $('#blattinhalt .treffer').onclick = (ev) => { const b = ev.target.closest('button'); if (b) ende(karte(+b.dataset.i)); };
+  });
+}
+/** Änderungen am Eintrag für eine neue Sprache, samt Ausgabe und Preis. null = abgebrochen */
+async function fuerSprache(e, sprache) {
+  let neu = { sprache, fremd: false }, id = e.id;
+  if (istAsiatisch(sprache) !== !!e.asien) {
+    if (!bereit) { melden('Kartendaten laden noch, gleich noch einmal versuchen'); return null; }
+    const l = await andereAusgaben(e, sprache);
+    if (!l.length) {
+      melden(`Keine Ausgabe auf ${SPRACHEN[sprache]} gefunden. Du kannst unter „Details“ einen eigenen Preis eintragen.`);
+      return { sprache, fremd: true, preis: null, geprueft: Date.now() };
+    }
+    const k = l.length === 1 ? l[0] : await ausgabeWaehlen(l, sprache);
+    if (!k) return null;
+    id = k.id;
+    neu = { ...neu, id, set: k.set, setName: k.setName, nr: nummer(k), name: k.name, en: k.en, asien: k.asien, bild: k.bild, variante: '?', varianteName: '', preis: null, eigen: null, geprueft: 0 };
+  }
+  try {
+    const { ausfuehrungen: l } = await karteLaden(id), v = l.find((a) => a.id === e.variante) ?? l[0];
+    Object.assign(neu, { variante: v.id, varianteName: v.name, preis: v.preis, geprueft: Date.now() });
+    melden(id === e.id ? 'Preis ist aktuell. Cardmarket gibt für diese Sprachen einen gemeinsamen Preis an.' : `Preis für ${SPRACHEN[sprache]}: ${v.preis ? euro(v.preis.preis) : 'nicht hinterlegt'}`);
+  } catch (f) { melden(`${f.message}. Der Preis folgt später.`); }
+  return neu;
+}
+
 /* ---------- Ergebnis unter der Kamera ---------- */
 let letzte = [];             // Vorschläge zum letzten Treffer
+let ausfuehrungenJetzt = null;   // zur Karte unter der Kamera
 let aktuell = null;          // Schlüssel der zuletzt gespeicherten Karte
 function leer(t) { aktuell = null; $('#ergebnis').innerHTML = `<p class="leer">${esc(t)}</p>`; }
 
@@ -147,30 +203,47 @@ const wertVon = (e) => e.preis?.preis ?? e.eigen ?? null;
 function preisText(e) { const w = wertVon(e); return w != null ? euro(w) : e.geprueft ? 'kein Preis' : 'Preis folgt'; }
 function fundZeigen(e, warten, liste) {
   const s = $('#ergebnis'), viele = liste?.length > 1;
+  ausfuehrungenJetzt = liste;
   s.innerHTML = `<div class="fund"><img src="${esc(bildUrl(e.bild))}" alt="">
-    <div><h2>${esc(e.name)}</h2><p class="neben">${esc(e.setName)}, ${esc(e.nr)}, ${esc(SPRACHEN[e.sprache])}</p>
+    <div><h2>${esc(e.name)}</h2><p class="neben">${esc(e.setName)}, ${esc(e.nr)}</p>
+    ${warten ? '' : `<select id="f-spr" aria-label="Sprache der Karte">${Object.entries(SPRACHEN).map(([c, n]) => `<option value="${c}"${c === e.sprache ? ' selected' : ''}>${n}</option>`).join('')}</select>`}
     <p class="preis">${warten ? '…' : esc(preisText(e))}</p>
     <p class="neben">${warten ? esc(warten) : `Gespeichert${e.menge > 1 ? `, ${e.menge}× vorhanden` : ''}${viele ? '. Welche Ausführung ist es?' : ''}`}</p></div></div>
-    ${warten ? '' : `${viele ? `<div class="chips" role="group" aria-label="Ausführung">${liste.map((v) => `<button data-v="${esc(v.id)}" aria-pressed="${v.id === e.variante}">${esc(v.name)}<b>${esc(v.preis ? euro(v.preis.preis) : 'kein Preis')}</b></button>`).join('')}</div>` : ''}
+    ${warten ? '' : `${viele ? `<div class="chips" role="group" aria-label="Ausführung">${liste.map((v) => `<button data-v="${esc(v.id)}" aria-pressed="${v.id === e.variante}">${esc(v.name)}<b>${esc(preisFuer(e, v) ? euro(v.preis.preis) : 'kein Preis')}</b></button>`).join('')}</div>` : ''}
     <div class="zeile"><button id="f-weg">Entfernen</button><button id="f-plus" aria-label="Noch eine davon">+ 1</button>${letzte.length > 1 ? '<button id="f-andere">Andere Karte</button>' : ''}<button id="f-mehr">Details</button></div>`}`;
   if (warten) return;
   $('#f-weg').onclick = async () => { await mengeAendern(aktuell, -1); leer('Entfernt. Nächste Karte in den Rahmen halten.'); };
   $('#f-plus').onclick = async () => { const g = await mengeAendern(aktuell, 1); if (g) fundZeigen(g, null, liste); };
   $('#f-mehr').onclick = () => detail(aktuell);
   if ($('#f-andere')) $('#f-andere').onclick = async () => { await mengeAendern(aktuell, -1); auswahlZeigen(letzte, 'Welche Karte ist es?'); };
+  $('#f-spr').onchange = async (ev) => {
+    const key = aktuell, sprache = ev.target.value, e0 = sammlung.get(key); if (!e0) return;
+    ev.target.disabled = true;
+    const a = await fuerSprache(e0, sprache), jetzt = sammlung.get(key);
+    if (!a || !jetzt) { if (blatt.open) blatt.close(); if (jetzt && aktuell === key) fundZeigen(jetzt, null, liste); return; }
+    spracheMerken(sprache);
+    // nur das eben gescannte Exemplar umstellen, nicht schon vorhandene
+    const n = { ...jetzt, ...a, verkauf: 0, vpreis: null }; n.key = speicher.schluessel(n);
+    await mengeAendern(key, -1);
+    const g = await ablegen(n);
+    const l = await karteLaden(g.id).then((x) => x.ausfuehrungen, () => null);
+    if (aktuell === key) { aktuell = g.key; fundZeigen(g, null, l); }
+    if (blatt.open) blatt.close();
+  };
   if (viele) $('#ergebnis .chips').onclick = async (ev) => {
     const b = ev.target.closest('button'); if (!b || b.dataset.v === sammlung.get(aktuell)?.variante) return;
     // nur das eben gescannte Exemplar umstellen, nicht schon vorhandene
     const v = liste.find((a) => a.id === b.dataset.v), e0 = sammlung.get(aktuell); if (!e0) return;
     await mengeAendern(aktuell, -1);
-    const n = { ...e0, variante: v.id, varianteName: v.name, preis: v.preis, eigen: null, geprueft: Date.now(), verkauf: 0, vpreis: null };
+    const n = { ...e0, variante: v.id, varianteName: v.name, preis: preisFuer(e0, v), eigen: null, geprueft: Date.now(), verkauf: 0, vpreis: null };
     n.key = speicher.schluessel(n);
     const g = await ablegen(n); aktuell = g.key; fundZeigen(g, null, liste);
   };
 }
 function auswahlZeigen(liste, titel) {
   aktuell = null;
-  $('#ergebnis').innerHTML = `<p>${esc(titel)}</p><div class="wahl">${liste.map((k) => `<button data-i="${k.i}"><img src="${esc(bildUrl(k.bild))}" alt=""><b>${esc(nummer(k))}</b><span class="neben">${k.asien ? (k.ja ? 'JP ' : 'ZH ') + esc(k.set) : esc(k.setName)}</span>${esc(k.name)}</button>`).join('')}</div>`;
+  $('#ergebnis').innerHTML = `<div class="titel"><p>${esc(titel)}</p><button id="w-zu">Abbrechen</button></div><div class="wahl">${liste.map((k) => `<button data-i="${k.i}"><img src="${esc(bildUrl(k.bild))}" alt=""><b>${esc(nummer(k))}</b><span class="neben">${k.asien ? (k.ja ? 'JP ' : 'ZH ') + esc(k.set) : esc(k.setName)}</span>${esc(k.name)}</button>`).join('')}</div>`;
+  $('#w-zu').onclick = () => { for (const x of liste) x.merkmale.forEach((v) => gesperrt.add(v)); unsicher = 0; leer('Nichts gespeichert. Nächste Karte in den Rahmen halten.'); };
   $('#ergebnis .wahl').onclick = (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     const k = karte(+b.dataset.i); letzte = liste; for (const x of liste) x.merkmale.forEach((v) => gesperrt.add(v)); uebernehmen(k);
@@ -332,11 +405,13 @@ async function kameraAn() {
   if (!navigator.mediaDevices?.getUserMedia) { hinweis('Dieser Browser gibt die Kamera nicht frei. „Foto wählen“ geht trotzdem.'); return; }
   try {
     strom = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    if ($('#scannen').hidden) { kameraAus(); return; }          // inzwischen verlassen
     video.srcObject = strom; await video.play();
     const spur = strom.getVideoTracks()[0];
     spur.onended = () => kameraAus();
     $('#licht').hidden = !spur.getCapabilities?.().torch;
     $('#licht').setAttribute('aria-pressed', 'false');
+    $('#stopp').hidden = false;
     if (!aktiv) { aktiv = true; schleife(); }
     hinweis(bereit ? 'Karte in den Rahmen halten' : 'Lade Kartendaten …');
   } catch (e) {
@@ -346,11 +421,13 @@ async function kameraAn() {
 }
 function kameraAus() {
   aktiv = false; strom?.getTracks().forEach((s) => s.stop()); strom = null; video.srcObject = null;
-  $('#start').hidden = false; $('#licht').hidden = true;
+  $('#start').hidden = false; $('#licht').hidden = true; $('#stopp').hidden = true;
+  $('#rahmen').classList.remove('treffer'); verdacht = null; reihe = 0; unsicher = 0;
 }
 $('#modus').value = modus;
 $('#modus').onchange = (ev) => { modus = ev.target.value; merken('modus', modus); verdacht = null; reihe = 0; gesperrt = new Set(); };
 $('#start').onclick = kameraAn;
+$('#stopp').onclick = () => $('nav [data-ziel=sammlung]').click();   // beendet die Kamera und verlässt den Scanner
 $('#licht').onclick = async () => {
   const an = $('#licht').getAttribute('aria-pressed') !== 'true';
   try { await strom.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: an }] }); $('#licht').setAttribute('aria-pressed', an); } catch { melden('Licht lässt sich nicht schalten'); }
@@ -375,7 +452,9 @@ $('#foto').onchange = async (ev) => {
 
 /* ---------- Blatt (Details, Suche, Sichern) ---------- */
 const blatt = $('#blatt');
+let blattNr = 0;             // erkennt, ob inzwischen etwas anderes im Blatt steht
 function blattZeigen(html) {
+  blattNr++;
   $('#blattinhalt').innerHTML = html;
   $('#blattinhalt [data-zu]').onclick = () => blatt.close();
   if (!blatt.open) blatt.showModal();
@@ -385,7 +464,7 @@ blatt.onclose = () => {
   if (!$('#sammlung').hidden) sammlungZeigen();
   else if (!$('#finanzen').hidden) buch.zeigen();
   else if (aktuell && !sammlung.has(aktuell)) leer('Karte in den Rahmen halten.');
-  else if (aktuell) fundZeigen(sammlung.get(aktuell));
+  else if (aktuell) fundZeigen(sammlung.get(aktuell), null, ausfuehrungenJetzt);
 };
 const kopf = (t, u = '') => `<div class="kopf"><div><h2>${t}</h2>${u}</div><button data-zu>Fertig</button></div>`;
 
@@ -397,6 +476,7 @@ async function detail(key, liste) {
   blattZeigen(`${kopf(esc(e.name), `<p class="neben">${esc(e.setName)}, ${esc(e.nr)}</p>`)}
     <img class="gross" src="${esc(bildUrl(e.bild, 'high'))}" alt="${esc(e.name)}">
     <p class="preis">${esc(preisText(e))}</p>
+    ${passtNicht(e) ? `<p class="neben">Dieser Preis gehört zur ${e.asien ? 'asiatischen' : 'westlichen'} Ausgabe.</p><div class="zeile"><button id="d-passt" class="haupt">Preis für ${esc(SPRACHEN[e.sprache])} holen</button></div>` : ''}
     <div class="felder">
       <label>Ausführung<select id="d-var">${opt(varianten, e.variante)}</select></label>
       <label>Sprache<select id="d-spr">${opt(SPRACHEN, e.sprache)}</select></label>
@@ -410,9 +490,18 @@ async function detail(key, liste) {
     <button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
     <button id="d-weg" class="warn">Aus Sammlung entfernen</button></div>`);
   const aendern = async (a) => { const n = await umstellen(key, a); if (aktuell === key) aktuell = n.key; detail(n.key, liste); };
-  $('#d-spr').onchange = (x) => { if (!e.asien) merken('sprache', x.target.value); aendern({ sprache: x.target.value }); };
+  const wechseln = async (sprache) => {
+    $('#d-spr').disabled = true;
+    const a = await fuerSprache(e, sprache);
+    if (!a || !sammlung.has(key)) { if (blatt.open) detail(key, liste); return; }
+    spracheMerken(sprache);
+    const n = await umstellen(key, a); if (aktuell === key) { aktuell = n.key; ausfuehrungenJetzt = null; }
+    if (blatt.open) detail(n.key); else if (!$('#sammlung').hidden) sammlungZeigen();
+  };
+  $('#d-spr').onchange = (x) => wechseln(x.target.value);
+  if ($('#d-passt')) $('#d-passt').onclick = () => wechseln(e.sprache);
   $('#d-zus').onchange = (x) => { merken('zustand', x.target.value); aendern({ zustand: x.target.value }); };
-  $('#d-var').onchange = (x) => { const v = liste?.find((a) => a.id === x.target.value); if (v) aendern({ variante: v.id, varianteName: v.name, preis: v.preis, geprueft: Date.now() }); };
+  $('#d-var').onchange = (x) => { const v = liste?.find((a) => a.id === x.target.value); if (v) aendern({ variante: v.id, varianteName: v.name, preis: preisFuer(e, v), geprueft: Date.now() }); };
   if ($('#d-eigen')) $('#d-eigen').onchange = (x) => {
     const w = parseFloat(x.target.value.replace(/\./g, x.target.value.includes(',') ? '' : '.').replace(',', '.'));
     aendern({ eigen: w >= 0 && w < 1e6 ? w : null });
@@ -425,11 +514,12 @@ async function detail(key, liste) {
     const weg = sammlung.get(key); await mengeAendern(key, -weg.menge); blatt.close(); melden(`${weg.name} entfernt`);
   };
   if (!liste) {
+    const nr = blattNr;
     try {
       const l = (await karteLaden(e.id)).ausfuehrungen;
-      if (blatt.open && $('#d-var') && sammlung.get(key) === e) {
+      if (blatt.open && blattNr === nr && !$('#d-spr').disabled && sammlung.get(key) === e) {
         const n = await preisHolen(key); if (aktuell === key) aktuell = n.key;
-        detail(n.key, l);
+        if (blatt.open && blattNr === nr && !$('#d-spr').disabled) detail(n.key, l);
       }
     } catch { /* ohne Netz bleibt der gespeicherte Stand */ }
   }
