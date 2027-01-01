@@ -2,8 +2,13 @@
 import { euro } from './preise.js';
 import { FREI_AM_TAG, REGELN, hinweise, nachSets, powertools, stueck, tabelle, verkaufspreis, zahl } from './verkauf.js';
 
+// Englische Setnamen für PowerTools; ohne Netz bleibt das Feld leer, die Cardmarket-Nummer genügt
+let setsEn = {};
+const setsLaden = async () => { if (!Object.keys(setsEn).length) setsEn = Object.fromEntries((await (await fetch('https://api.tcgdex.net/v2/en/sets')).json()).map((s) => [s.id, s.name])); };
+
 /** u: Werkzeuge der App (esc, sammlung, aendern, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, heute, sprachen, zustaende) */
 export function verkaufZeigen(u) {
+  setsLaden().catch(() => {});
   const { esc } = u, $ = (s) => document.querySelector(s), alle = () => [...u.sammlung().values()];
   const regeln = () => ({
     prozent: Math.min(500, Math.max(1, +u.gemerkt('v-prozent', REGELN.prozent) || 100)),
@@ -75,7 +80,7 @@ export function verkaufZeigen(u) {
   $('#v-prozent').onchange = (e) => { u.merken('v-prozent', zahl(e.target.value) ?? 100); e.target.value = regeln().prozent; zeichnen(); };
   $('#v-mindest').onchange = (e) => { u.merken('v-mindest', e.target.value); e.target.value = komma(regeln().mindest); zeichnen(); };
   $('#v-abschlag').onchange = (e) => { u.merken('v-abschlag', e.target.checked ? '1' : '0'); zeichnen(); };
-  $('#v-pt').onclick = () => u.weitergeben(`powertools-${u.heute()}.csv`, powertools(alle(), regeln()).text, 'text/csv');
+  $('#v-pt').onclick = () => u.weitergeben(`powertools-${u.heute()}.csv`, powertools(alle(), regeln(), (e) => ({ name: u.englisch(e), set: e.asien ? '' : setsEn[e.set ?? e.id.replace(/-[^-]*$/, '')] })).text, 'text/csv');
   $('#v-tab').onclick = () => u.weitergeben(`verkaufsliste-${u.heute()}.csv`, tabelle(alle(), regeln(), { sprachen: u.sprachen, zustaende: u.zustaende }), 'text/csv');
   zeichnen();
 }

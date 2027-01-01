@@ -798,7 +798,15 @@ $('#mehr').onclick = () => {
   };
 };
 
+// Asiatische Karten tragen nur den deutschen Namen; die englische Entsprechung steht bei den westlichen Karten
+let nachEnglisch = null;
+function englischerName(e) {
+  if (!e.asien) return e.en || e.name;                // leer heißt: in beiden Sprachen gleich
+  if (!nachEnglisch?.size) nachEnglisch = new Map(karten.filter((k) => !k.asien).map((k) => [k.name, k.en || k.name]));
+  return nachEnglisch.get(e.name) ?? '';
+}
 $('#verkaufen').onclick = () => verkaufZeigen({
+  englisch: englischerName,
   esc, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, heute, sprachen: SPRACHEN, zustaende: ZUSTAENDE, sammlung: () => sammlung,
   aendern: async (key, f) => { const neu = { ...sammlung.get(key), ...f }; sammlung.set(key, neu); await speicher.sichern(neu); },
 });

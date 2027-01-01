@@ -1,18 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nachSets, powertools, stueck, tabelle, verkaufspreis, vorschlag, zahl } from '../js/verkauf.js';
+import { folie, nachSets, powertools, stueck, tabelle, verkaufspreis, vorschlag, zahl } from '../js/verkauf.js';
 const e = (a = {}) => ({ id: 'x', setName: 'Prismatische Entwicklungen', nr: '059/131', name: 'Nachtara', en: 'Umbreon', variante: 'holo', varianteName: 'Holo', sprache: 'de', zustand: 'NM', menge: 3, verkauf: 2, preis: { preis: 0.34, trend: 0.34, ab: 0.02, produkt: 805448 }, ...a });
 const R = { prozent: 100, mindest: 0.02, abschlag: true };
 
 test('Datei für PowerTools: Nummer, Zustand, Sprache, Reverse und Preis', () => {
   const { text, zeilen, ohne } = powertools([e(), e({ variante: 'reverse-masterball', zustand: 'EX', sprache: 'ja', verkauf: 1, preis: { preis: 71.59, produkt: 806491 } }),
-    e({ variante: 'holo-1st-edition', nr: '100', en: 'A, "B"', vpreis: 5 }), e({ preis: null }), e({ sprache: 'zh' }), e({ verkauf: 0 })], R);
-  assert.deepEqual(text.split('\r\n'), ['cardmarketId,quantity,name,condition,language,isFirstEd,isReverseHolo,isSigned,price,comment',
-    '805448,2,Umbreon,NM,German,,,,0.34,', '806491,1,Umbreon,EX,Japanese,,true,,60.85,', '805448,2,"A, ""B""",NM,German,true,,,5.00,', '']);
+    e({ variante: 'holo-1st-edition', nr: '100', en: 'A, "B"', vpreis: 5 }), e({ preis: null }), e({ sprache: 'zh' }), e({ verkauf: 0 })], R, (x) => ({ name: x.en, set: 'Prismatic Evolutions' }));
+  assert.deepEqual(text.split('\n'), ['\ufeffcardmarketId,quantity,name,set,cn,condition,language,isFirstEd,isReverseHolo,isSigned,price,comment,finishType,buyPrice',
+    '805448,2,Umbreon,Prismatic Evolutions,059,NM,German,false,false,false,0.34,,Holo,', '806491,1,Umbreon,Prismatic Evolutions,059,EX,Japanese,false,true,false,60.85,,ReverseMasterballHolo,', '805448,2,"A, ""B""",Prismatic Evolutions,100,NM,German,true,false,false,5.00,,Holo,']);
   assert.equal(zeilen, 3); assert.equal(ohne.length, 2);
 });
-test('Ohne englischen Namen bleibt das Feld leer', () => assert.match(powertools([e({ en: '' })], R).text, /805448,2,,NM/));
-test('Asiatische Karten: „en“ enthält dort keinen englischen Namen', () => assert.match(powertools([e({ asien: true, sprache: 'ja', en: '月亮伊布' })], R).text, /805448,2,,NM,Japanese/));
+test('Ohne englischen Namen bleiben die Felder leer', () => assert.match(powertools([e()], R).text, /805448,2,,,059,NM/));
+test('Folien-Arten für finishType', () => assert.deepEqual(
+  ['normal', 'normal-1st-edition', 'holo', 'holo-unlimited', 'holo-cosmos', 'holo-player-rewards-program-cosmos', 'reverse', 'reverse-pokeball', 'reverse-team-rocket', 'reverse-unbekannt', 'metal', '?'].map((variante) => folie({ variante })),
+  ['Regular', 'Regular', 'Holo', 'Holo', 'CosmosHolo', 'CosmosHolo', 'ReverseHolo', 'ReversePokeballHolo', 'ReverseTeamRocketHolo', 'ReverseHolo', '', '']));
 test('Preisvorschlag: Prozent, Abschlag, Mindestpreis, eigener Preis', () => {
   const p = { preis: 10, produkt: 1 };
   assert.equal(vorschlag(e({ preis: p, zustand: 'PL' }), R), 4);
