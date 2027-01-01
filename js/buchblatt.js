@@ -12,10 +12,10 @@ export function buchAnlegen(u) {
   let jahr = tag().slice(0, 4);
 
   function zeigen() {
-    const l = alle(), s = uebersicht(l, jahr), reihe = (t, n) => `<tr><td>${t}</td><td>${euro(n)}</td></tr>`;
+    const l = alle(), s = uebersicht(l, jahr), reihe = (t, n) => `<tr><td>${t}</td><td>${euro(n || 0)}</td></tr>`;
     $('#finanzen').innerHTML = `<header><div><p class="betrag">${euro(s.gewinn)}</p><p class="neben">Gewinn ${esc(jahr)}, ${s.verkaeufe} ${s.verkaeufe === 1 ? 'Verkauf' : 'Verkäufe'}</p></div>
       <select id="b-jahr" aria-label="Jahr">${jahre(l, tag().slice(0, 4)).map((j) => `<option${j === jahr ? ' selected' : ''}>${esc(j)}</option>`).join('')}</select></header>
-      <div class="zeile">${Object.entries(ARTEN).map(([k, n]) => `<button data-neu="${k}">+ ${n}</button>`).join('')}</div>
+      <div class="zeile">${Object.entries(ARTEN).map(([k, n]) => `<button data-neu="${k}" aria-label="${n} eintragen">+ ${n}</button>`).join('')}</div>
       <table class="werte">${reihe('Einnahmen mit Versand', s.umsatz)}${reihe('Gebühren', -s.gebuehren)}${reihe('Porto', -s.porto)}${reihe('Einkaufspreis der verkauften Karten', -s.wareneinsatz)}${reihe('Sonstige Ausgaben', -s.ausgaben)}${reihe('<b>Gewinn</b>', s.gewinn)}</table>
       <p class="neben">Für Einkäufe ausgegeben: ${euro(s.einkaeufe)}. Sie mindern den Gewinn hier erst, wenn die Karte verkauft ist.${s.ohneEinkauf ? ` <span class="warn">Bei ${s.ohneEinkauf} ${s.ohneEinkauf === 1 ? 'Verkauf' : 'Verkäufen'} fehlt der Einkaufspreis, der Gewinn ist also zu hoch.</span>` : ''}</p>
       ${s.orte.length ? `<h3>Meldung ans Finanzamt</h3><table class="werte">${s.orte.map((o) => `<tr><td>${esc(o.wo)}</td><td${o.meldung ? ' class="warn"' : ''}>${o.verkaeufe} von ${MELDUNG.verkaeufe} Verkäufen<br>${euro(o.umsatz)} von ${euro(MELDUNG.umsatz)}</td></tr>`).join('')}</table>
@@ -51,6 +51,7 @@ export function buchAnlegen(u) {
       <label class="breit">Notiz<input id="b-notiz" value="${esc(b.notiz ?? '')}" placeholder="z. B. Bestellnummer"></label></div>
       ${neu && v && e ? `<label class="haken"><input id="b-raus" type="checkbox" checked> Aus der Sammlung nehmen (${e.menge} vorhanden)</label>` : ''}
       <div class="zeile"><button class="haupt">Speichern</button>${neu ? '' : `<button type="button" id="b-weg" class="warn">${b.entnommen ? 'Löschen und Karte zurücklegen' : 'Löschen'}</button>`}</div></form>`);
+    $('#blattinhalt [data-zu]').textContent = 'Abbrechen';
     const anzahl = () => { const t = $('#b-menge').value.trim(); return /^[1-9]\d{0,4}$/.test(t) ? +t : null; };
     if (neu && schnitt != null) {
       let selbst = false; $('#b-einkauf').oninput = () => { selbst = true; };
