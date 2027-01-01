@@ -45,15 +45,17 @@ export const nachSets = (l) => {
     .map(([set, k]) => [set, k.sort((a, b) => a.nr.localeCompare(b.nr, 'de', { numeric: true }) || a.name.localeCompare(b.name, 'de'))]);
 };
 
-// Folien-Muster in der Schreibweise von finishType. Quelle: PowerTools-Ausgabe von „mault“, nicht von PowerTools selbst dokumentiert.
-const MUSTER = {
-  pokeball: 'Pokeball', masterball: 'Masterball', energy: 'Energy', friendball: 'Friendball', duskball: 'Duskball', loveball: 'Loveball', quickball: 'Quickball',
-  'team-rocket': 'TeamRocket', cosmos: 'Cosmos', 'cracked-ice': 'IceCracked', galaxy: 'Galaxy', rainbow: 'Rainbow', gold: 'Gold', tinsel: 'Tinsel', mirror: 'Mirror', starlight: 'Starlight',
-};
-/** z. B. Regular, Holo, ReverseHolo, ReversePokeballHolo; '' wenn keine Art passt */
+// Für Pokémon nimmt PowerTools in finishType nur: Regular und [Reverse]{'', Stamped, IceCracked, Masterball, Pokeball, Cosmos}Holo,
+// aber kein bloßes „Holo“ (Stand der Fehlermeldung vom 1.1.2027). Gewöhnliche Holos sind dort „Regular“.
+const MUSTER = { pokeball: 'Pokeball', masterball: 'Masterball', cosmos: 'Cosmos', 'cracked-ice': 'IceCracked' };
+// Teile der Ausführung, die weder Muster noch Stempel sind; Muster ohne eigenen Wert haben eine eigene Cardmarket-Nummer
+const KEIN_STEMPEL = /-(1st[- ]edition|unlimited|shadowless|1999-2000-copyright|no-rarity|no-e-reader|energy|(friend|dusk|love|quick)ball|team-rocket|galaxy|rainbow|gold|tinsel|mirror|starlight)(?=-|$)/gi;
+/** Wert für finishType */
 export function folie(e) {
-  const art = teile(e)[0], m = Object.keys(MUSTER).find((k) => String(e.variante).endsWith('-' + k));
-  return art === 'normal' ? 'Regular' : art === 'holo' ? `${MUSTER[m] ?? ''}Holo` : art === 'reverse' ? `Reverse${MUSTER[m] ?? ''}Holo` : '';
+  const v = String(e.variante), art = teile(e)[0], m = Object.keys(MUSTER).find((k) => v.endsWith('-' + k));
+  if (art !== 'holo' && art !== 'reverse') return 'Regular';
+  const muster = MUSTER[m] ?? (v.slice(art.length).replace(KEIN_STEMPEL, '') ? 'Stamped' : '');
+  return art === 'reverse' ? `Reverse${muster}Holo` : muster ? `${muster}Holo` : 'Regular';
 }
 
 /**
