@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 const { chromium } = createRequire(process.env.PLAYWRIGHT ?? import.meta.url)('playwright');
 const [, , A, B, bilder] = process.argv, wurzel = new URL('../', import.meta.url);
-const d = JSON.parse(await readFile(new URL('daten/karten.json', wurzel))), k = (id) => d.karten.find((x) => x[0] === id);
+const d = JSON.parse(await readFile(new URL('daten/karten.json', wurzel))), k = (id) => (id.startsWith('ja:') ? d.asien.find((x) => x[0] === id.slice(3)) : d.karten.find((x) => x[0] === id));
 
 const film = [];
 const szene = async (id, dreh = 0) => {
@@ -35,15 +35,15 @@ const br = await chromium.launch({ proxy: process.env.HTTPS_PROXY ? { server: pr
   args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${datei}`] });
 try {
   const c = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['camera'], acceptDownloads: true }), s = await c.newPage();
-  const fehler = []; s.on('pageerror', (e) => { console.log('Seitenfehler', e.message); fehler.push(e.message); }); s.on('console', (m) => m.type() === 'error' && fehler.push(m.text()));
+  const fehler = []; s.on('pageerror', (e) => { console.log('Seitenfehler', e.message); fehler.push(e.message); }); s.on('console', (m) => /error|warning/.test(m.type()) && fehler.push(m.text()));
   const foto = (n) => bilder && s.screenshot({ path: `${bilder}/${n}.png` });
   await s.goto(url); await s.click('#start');
   for (const id of [A, B]) {
     await s.waitForFunction((n) => document.querySelector('.fund h2')?.textContent === n && /Gespeichert/.test(document.querySelector('#ergebnis').textContent), k(id)[3], { timeout: 25000 });
-    console.log('erkannt:', (await s.textContent('#ergebnis')).replace(/\s+/g, ' ').trim()); await foto('scan-' + id);
+    console.log('erkannt:', (await s.textContent('#ergebnis')).replace(/\s+/g, ' ').trim()); await foto('scan-' + id.replace(':', '_'));
   }
-  const ausf = s.locator('#f-var');
-  if (await ausf.count()) { await ausf.selectOption({ index: 1 }); await s.waitForTimeout(300); console.log('umgestellt:', await s.textContent('.preis')); }
+  const ausf = s.locator('.chips button');
+  if (await ausf.count()) { await ausf.nth(1).click(); await s.waitForTimeout(300); console.log('umgestellt:', await s.textContent('.preis')); }
   await s.click('[data-ziel=sammlung]'); await s.waitForSelector('#liste button'); await s.waitForTimeout(1200); await foto('sammlung');
   const summe = await s.textContent('#summe'); console.log('Summe', summe, '|', await s.textContent('#anzahl'), '|', await s.textContent('#stand'));
   assert.equal(await s.locator('#liste button').count(), 2);
@@ -58,6 +58,13 @@ try {
   await c.setOffline(true); server.closeAllConnections(); server.close(); await s.reload(); await s.click('[data-ziel=sammlung]'); await s.waitForSelector('#liste button');
   assert.match(await s.textContent('#anzahl'), /^3 Karten/); console.log('offline ok');
   await c.setOffline(false); await s.click('[data-ziel=scannen]'); await s.waitForFunction(() => /Karte in den Rahmen|Erfasst/.test(document.querySelector('#hinweis').textContent)); console.log('offline: Erkennung geladen');
+  // Echte Fotos: FOTOS=datei=erwarteter Name,datei=…
+  for (const f of (process.env.FOTOS ?? '').split(',').filter(Boolean)) {
+    const [datei, name] = f.split('='); const t = Date.now();
+    await s.setInputFiles('#foto', datei);
+    await s.waitForFunction(() => /wird gesucht/.test(document.querySelector('#ergebnis').textContent)); await s.waitForFunction(() => !/wird (gesucht|geladen)/.test(document.querySelector('#ergebnis').textContent), null, { timeout: 30000 });
+    console.log('Foto', name, Date.now() - t, 'ms:', (await s.textContent('#ergebnis')).replace(/\s+/g, ' ').trim().slice(0, 260)); await foto('foto-' + datei.slice(-9, -5));
+  }
   console.log('Fehler:', fehler.filter((f) => !/ERR_INTERNET|ERR_CONNECTION/.test(f)));
 } catch (e) {
   const s = br.contexts()[0]?.pages()[0];

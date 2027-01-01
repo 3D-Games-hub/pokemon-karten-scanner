@@ -2,7 +2,8 @@
 const API = 'https://api.tcgdex.net/v2';
 const NAMEN = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', metal: 'Metall', lenticular: 'Lentikular' };
 const ZUSATZ = {
-  '1st-edition': '1. Edition', shadowless: 'Shadowless', unlimited: 'Unlimited', pokeball: 'Pokéball', masterball: 'Meisterball',
+  '1st-edition': '1. Edition', shadowless: 'Shadowless', unlimited: 'Unlimited', energy: 'Energie', 'team-rocket': 'Team Rocket',
+  pokeball: 'Pokéball', masterball: 'Meisterball', loveball: 'Sympaball', friendball: 'Freundesball', quickball: 'Flottball', duskball: 'Finsterball',
   'w-promo': 'W-Promo', 'pre-release': 'Prerelease', staff: 'Staff', 'set-logo': 'Set-Logo', cosmos: 'Cosmos', 'cracked-ice': 'Cracked Ice',
 };
 const grossen = (t) => ZUSATZ[t] ?? t.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -23,6 +24,9 @@ export function ausfuehrungen(k) {
     ? genau.map((v) => ({ ...v, p: v.pricing?.cardmarket ?? null }))
     : Object.entries(k.variants ?? {}).filter(([n, an]) => an && NAMEN[n]).map(([type]) => ({ type, p: k.pricing?.cardmarket ?? null }));
   if (!roh.length) roh.push({ type: 'normal', p: k.pricing?.cardmarket ?? null });
+  // Fehlt beim einfachen Reverse die eigene Angabe, gilt das Produkt der Normalkarte
+  const normal = roh.find((v) => v.type === 'normal' && !v.foil && !v.stamp?.length && v.p);
+  for (const v of roh) if (v.type === 'reverse' && !v.p && !v.foil && !v.subtype && !v.stamp?.length && normal) v.p = normal.p;
   const aus = new Map();
   for (const v of roh) {
     const teile = [v.subtype, ...(v.stamp ?? []), v.foil].filter(Boolean), schl = [v.type, ...teile].join('-');
@@ -34,10 +38,11 @@ export function ausfuehrungen(k) {
     const preis = werte(v.p, folie) ?? (v.type !== 'normal' && !folie ? werte(v.p, true) : null);
     // z. B. 1. Edition und Unlimited: ein gemeinsamer Preis für beide
     if (preis && gleich.some((o) => o.type === v.type)) preis.gemischt = true;
-    aus.set(schl, { id: schl, name: [NAMEN[v.type] ?? grossen(v.type), ...teile.map(grossen)].join(', '), preis, sonder: teile.filter((t) => t !== 'unlimited').length });
+    aus.set(schl, { id: schl, name: (/ball$/.test(v.foil ?? '') ? teile : [v.type, ...teile]).map((t) => NAMEN[t] ?? grossen(t)).join(', '), preis, sonder: teile.filter((t) => t !== 'unlimited').length });
   }
   // Gewöhnliche Ausführung zuerst, Sonderdrucke dahinter
-  return [...aus.values()].sort((a, b) => !a.preis - !b.preis || a.sonder - b.sonder);
+  const rang = (v) => ['normal', 'holo', 'reverse'].indexOf(v.id.split('-')[0]);
+  return [...aus.values()].sort((a, b) => a.sonder - b.sonder || /cosmos/.test(a.id) - /cosmos/.test(b.id) || !a.preis - !b.preis || rang(a) - rang(b));
 }
 
 const laufend = new Map();
@@ -46,8 +51,10 @@ export function karteLaden(id) {
   if (!laufend.has(id)) {
     const p = (async () => {
       let fund = null;
-      for (const s of ['en', 'de']) {   // nur Englisch nennt die Ausführungen einheitlich
-        const a = await fetch(`${API}/${s}/cards/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout?.(15000) });
+      const asien = id.startsWith('ja:'), kennung = asien ? id.slice(3) : id;
+      // Englisch zuerst: Deutsch übersetzt auch die Ausführungen
+      for (const s of asien ? ['ja', 'zh-tw', 'zh-cn'] : ['en', 'de']) {
+        const a = await fetch(`${API}/${s}/cards/${encodeURIComponent(kennung)}`, { signal: AbortSignal.timeout?.(15000) });
         if (a.status === 404) continue;
         if (!a.ok) throw new Error('Preise gerade nicht erreichbar');
         fund = await a.json();

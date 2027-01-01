@@ -2,9 +2,8 @@
 // berechnen und mit allen bekannten Karten vergleichen.
 // Läuft unverändert im Browser (Worker) und in Node (Datenbank-Erzeugung).
 
-export const VERSION = 1;          // erhöhen, wenn sich die Merkmale ändern
+export const VERSION = 2;          // erhöhen, wenn sich die Merkmale ändern
 const B = 32, H = 44;              // Raster der geradegerückten Karte
-const KY = 13, KC = 7;             // Frequenzen für Helligkeit / Farbe
 const RAND = 0.045;                // Kartenrand und runde Ecken weglassen
 const UNTER = 2;                   // Abtastpunkte je Rasterzelle und Achse
 
@@ -14,29 +13,33 @@ function frequenzen(k) {
     if (u + v > 0 && u + v < k) l.push([u, v]);
   return l;
 }
-const FY = frequenzen(KY), FC = frequenzen(KC);
-export const DIM = FY.length + 2 * FC.length;
-
 function cosinus(n, k) {
   const t = new Float32Array(n * k);
   for (let f = 0; f < k; f++) for (let i = 0; i < n; i++)
     t[f * n + i] = Math.cos(Math.PI * f * (i + 0.5) / n) * (f ? Math.SQRT2 : 1) / Math.sqrt(n);
   return t;
 }
-const CX = cosinus(B, KY), CY = cosinus(H, KY);
+// Zwei Ausschnitte: die ganze Karte und nur das Bildfenster. Das Bildfenster ist
+// bei Übersetzungen gleich und bleibt frei, wenn der Rest mit Pokébällen glänzt.
+const bereich = (x0, x1, y0, y1, ky, kc, gewicht) => {
+  const fy = frequenzen(ky), fc = frequenzen(kc);
+  return { x0, b: x1 - x0, y0, h: y1 - y0, ky, kc, fy, fc, gewicht, cx: cosinus(x1 - x0, ky), cy: cosinus(y1 - y0, ky), dim: fy.length + 2 * fc.length };
+};
+const GANZ = bereich(0, B, 0, H, 13, 7, Math.SQRT1_2), BILD = bereich(1, B - 1, 4, 21, 11, 6, Math.SQRT1_2);
+export const DIM = GANZ.dim + BILD.dim;
 
-function dct(ebene, k, liste, aus, ab, staerke) {
-  const t = new Float32Array(H * k);
-  for (let y = 0; y < H; y++) for (let u = 0; u < k; u++) {
+function dct(ebene, r, k, liste, aus, ab, staerke) {
+  const t = new Float32Array(r.h * k);
+  for (let y = 0; y < r.h; y++) for (let u = 0; u < k; u++) {
     let s = 0;
-    for (let x = 0; x < B; x++) s += ebene[y * B + x] * CX[u * B + x];
+    for (let x = 0; x < r.b; x++) s += ebene[(y + r.y0) * B + x + r.x0] * r.cx[u * r.b + x];
     t[y * k + u] = s;
   }
   let q = 0;
   for (let i = 0; i < liste.length; i++) {
     const [u, v] = liste[i];
     let s = 0;
-    for (let y = 0; y < H; y++) s += t[y * k + u] * CY[v * H + y];
+    for (let y = 0; y < r.h; y++) s += t[y * k + u] * r.cy[v * r.h + y];
     // Grobe Helligkeitsverläufe sind meist Licht, nicht Motiv: weniger gewichten.
     s *= Math.pow(u * u + v * v, 0.35) * (u + v === 1 ? 0.4 : 1);
     aus[ab + i] = s; q += s * s;
@@ -55,11 +58,9 @@ export function homographie(q) {
   return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h];
 }
 
-const pY = new Float32Array(B * H), pB = new Float32Array(B * H), pR = new Float32Array(B * H);
-
-/** Merkmalsvektor (Länge 1) der Karte im Viereck q. bild = {data: RGBA, width, height} */
-export function merkmale(bild, q, aus = new Float32Array(DIM)) {
-  const { data, width: w, height: h } = bild, m = homographie(q);
+/** Karte im Viereck q auf ein kleines RGB-Raster geraderücken. bild = {data: RGBA, width, height} */
+export function raster(bild, q, aus = new Float32Array(B * H * 3)) {
+  const { data, width: w, height: h } = bild, m = homographie(q), n = UNTER * UNTER;
   for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
     let r = 0, g = 0, b = 0;
     for (let j = 0; j < UNTER; j++) for (let i = 0; i < UNTER; i++) {
@@ -72,20 +73,57 @@ export function merkmale(bild, q, aus = new Float32Array(DIM)) {
       const o = (py * w + px) * 4;
       r += data[o]; g += data[o + 1]; b += data[o + 2];
     }
-    const n = UNTER * UNTER, l = (0.299 * r + 0.587 * g + 0.114 * b) / n, p = y * B + x;
-    pY[p] = Math.sqrt(l);            // dämpft Spiegelungen
-    pB[p] = (b / n - l) / (l + 40);
-    pR[p] = (r / n - l) / (l + 40);
+    const o = (y * B + x) * 3;
+    aus[o] = r / n; aus[o + 1] = g / n; aus[o + 2] = b / n;
   }
-  dct(pY, KY, FY, aus, 0, 0.8);
-  dct(pB, KC, FC, aus, FY.length, 0.424);
-  dct(pR, KC, FC, aus, FY.length + FC.length, 0.424);
   return aus;
 }
 
+const pY = new Float32Array(B * H), pB = new Float32Array(B * H), pR = new Float32Array(B * H);
+const FARBE = 0.36;                // Gewicht je Farbkanal gegenüber der Helligkeit
+const I1 = new Float64Array((B + 1) * (H + 1)), I2 = new Float64Array((B + 1) * (H + 1));
+// Örtlichen Mittelwert und Kontrast herausrechnen: Schattenkanten, Sonnenflecken
+// und schimmernde Folie verschwinden weitgehend, das Motiv bleibt.
+function entschatten(p, rad, c) {
+  for (let y = 0; y < H; y++) {
+    let a = 0, b = 0;
+    for (let x = 0; x < B; x++) {
+      const v = p[y * B + x], o = (y + 1) * (B + 1) + x + 1;
+      a += v; b += v * v;
+      I1[o] = I1[o - B - 1] + a; I2[o] = I2[o - B - 1] + b;
+    }
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+    const x0 = Math.max(0, x - rad), x1 = Math.min(B, x + rad + 1), y0 = Math.max(0, y - rad), y1 = Math.min(H, y + rad + 1), n = (x1 - x0) * (y1 - y0);
+    const k = (I) => I[y1 * (B + 1) + x1] - I[y0 * (B + 1) + x1] - I[y1 * (B + 1) + x0] + I[y0 * (B + 1) + x0];
+    const m = k(I1) / n, s = Math.sqrt(Math.max(0, k(I2) / n - m * m));
+    p[y * B + x] = (p[y * B + x] - m) / (s + c);
+  }
+}
+/** Merkmalsvektor aus dem Raster */
+export function vektor(g, aus = new Float32Array(DIM)) {
+  for (let p = 0, o = 0; p < B * H; p++, o += 3) {
+    const r = g[o], gr = g[o + 1], b = g[o + 2], l = 0.299 * r + 0.587 * gr + 0.114 * b;
+    pY[p] = Math.sqrt(l);
+    pB[p] = (b - l) / (l + 40);
+    pR[p] = (r - l) / (l + 40);
+  }
+  entschatten(pY, 5, 1); entschatten(pB, 5, 0.1); entschatten(pR, 5, 0.1);
+  let ab = 0;
+  const hell = Math.sqrt(1 - 2 * FARBE * FARBE);
+  for (const r of [GANZ, BILD]) {
+    dct(pY, r, r.ky, r.fy, aus, ab, hell * r.gewicht); ab += r.fy.length;
+    dct(pB, r, r.kc, r.fc, aus, ab, FARBE * r.gewicht); ab += r.fc.length;
+    dct(pR, r, r.kc, r.fc, aus, ab, FARBE * r.gewicht); ab += r.fc.length;
+  }
+  return aus;
+}
+const gR = new Float32Array(B * H * 3);
+export const merkmale = (bild, q, aus) => vektor(raster(bild, q, gR), aus);
+
 export function packen(v) {
   const a = new Int8Array(DIM);
-  for (let i = 0; i < DIM; i++) a[i] = Math.max(-127, Math.min(127, Math.round(v[i] * 300)));
+  for (let i = 0; i < DIM; i++) a[i] = Math.max(-127, Math.min(127, Math.round(v[i] * 380)));
   return a;
 }
 
@@ -109,7 +147,7 @@ function aehnlich(db, i, f) {
 export const rechteck = (x, y, b, h) => [x, y, x + b, y, x + b, y + h, x, y + h];
 
 /** Kartenkanten rund um den Hilfsrahmen suchen; liefert mehrere plausible Vierecke */
-export function kanten(bild, r) {
+export function kanten(bild, r, mitStaerke = false) {
   const { data, width: w, height: h } = bild;
   const P = 36, W = Math.round(r.b * 0.15), N = 2 * W + 1;
   const px = (x, y, c) => data[((y < 0 ? 0 : y >= h ? h - 1 : y | 0) * w + (x < 0 ? 0 : x >= w ? w - 1 : x | 0)) * 4 + c];
@@ -167,7 +205,7 @@ export function kanten(bild, r) {
     aus.push({ q, s: (o.s + re.s + u.s + li.s) * (1 - 2 * f) });
   }
   aus.sort((a, b) => b.s - a.s);
-  return aus.slice(0, 22).map((e) => e.q);
+  return mitStaerke ? aus.slice(0, 4) : aus.slice(0, 22).map((e) => e.q);
 }
 
 /** Ecken so verschieben, dass die Karte i möglichst gut passt */
@@ -193,16 +231,17 @@ function einpassen(bild, db, i, q, start, breite, fein = 0.006) {
 }
 
 /**
- * Karte erkennen. rahmen = {x,y,b,h} des Hilfsrahmens im Bild.
+ * Karte erkennen. rahmen = {x,y,b,h} des Hilfsrahmens im Bild; maske schränkt die Karten ein.
  * Liefert die besten Karten, absteigend: [{i, s, q}]
  */
-export function erkennen(bild, rahmen, db, anzahl = 12) {
+export function erkennen(bild, rahmen, db, maske = null, anzahl = 12) {
   const { x, y, b, h } = rahmen;
   const lagen = [rechteck(x, y, b, h), rechteck(x + b * 0.04, y + h * 0.04, b * 0.92, h * 0.92), ...kanten(bild, rahmen)];
   const wert = new Float32Array(db.n).fill(-1), lage = new Uint8Array(db.n);
   lagen.forEach((q, l) => {
     const f = merkmale(bild, q);
     for (let i = 0; i < db.n; i++) {
+      if (maske && !maske[i]) continue;
       const s = aehnlich(db, i, f);
       if (s > wert[i]) { wert[i] = s; lage[i] = l; }
     }
@@ -219,21 +258,108 @@ export function erkennen(bild, rahmen, db, anzahl = 12) {
   const aus = top.map((t) => ({ i: t.i, s: t.s, q: lagen[lage[t.i]] })), f = new Float32Array(DIM);
   const erste = aus[0];
   Object.assign(erste, einpassen(bild, db, erste.i, erste.q, erste.s, b));
-  // Eindeutig: die übrigen könnten durch Einpassen nicht mehr aufholen
-  const klar = (e) => erste.s > 0.85 && erste.s - e.s > 0.25;
+  merkmale(bild, erste.q, f);
+  let rest = 5;                      // nur die stärksten Gegenkandidaten einpassen
   for (const e of aus.slice(1)) {
-    if (klar(e)) continue;
-    merkmale(bild, erste.q, f);
     const s = aehnlich(db, e.i, f);
     if (s > e.s) { e.s = s; e.q = erste.q; }
-    if (!klar(e) && verwandt(db, erste.i, e.i) <= 0.93) Object.assign(e, einpassen(bild, db, e.i, e.q, e.s, b, 0.012));
+    if (erste.s - e.s < 0.2 && rest > 0 && verwandt(db, erste.i, e.i) < GLEICH) { rest--; Object.assign(e, einpassen(bild, db, e.i, e.q, e.s, b, 0.012)); }
   }
   return aus.sort((a, c) => c.s - a.s);
 }
 
-/** Wie ähnlich sind sich zwei Karten der Datenbank? (Nachdrucke mit gleichem Motiv) */
+/** Karte irgendwo in einem Foto suchen: liefert den passenden Rahmen für erkennen() */
+export function finden(bild, db, maske = null) {
+  const { width: w, height: h } = bild, voll = Math.min(w, h * 63 / 88), lagen = [];
+  for (const f of [0.98, 0.8, 0.64, 0.51, 0.41, 0.33]) {
+    const b = voll * f, hh = b * 88 / 63, nx = Math.ceil((w - b) / (b * 0.24)), ny = Math.ceil((h - hh) / (hh * 0.2));
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++)
+      lagen.push(...kanten(bild, { x: nx ? (w - b) * i / nx : 0, y: ny ? (h - hh) * j / ny : 0, b, h: hh }, true));
+  }
+  lagen.sort((a, b) => b.s - a.s);
+  const wahl = [];
+  for (const { q } of lagen) {
+    if (wahl.every((o) => o.reduce((s, v, k) => s + Math.abs(v - q[k]), 0) > 0.12 * (q[2] - q[0]))) wahl.push(q);
+    if (wahl.length === 110) break;
+  }
+  let sieger = rechteck((w - voll) / 2, (h - voll * 88 / 63) / 2, voll, voll * 88 / 63);
+  const f = new Float32Array(DIM), treffer = [];
+  for (const q of wahl) {
+    merkmale(bild, q, f);
+    let best = { s: -1 };
+    for (let i = 0; i < db.n; i++) {
+      if (maske && !maske[i]) continue;
+      const s = aehnlich(db, i, f);
+      if (s > best.s) best = { s, i, q };
+    }
+    treffer.push(best);
+  }
+  // Erst das Einpassen zeigt, welche Stelle wirklich eine Karte ist
+  let best = -1;
+  for (const t of treffer.sort((a, b) => b.s - a.s).slice(0, 12)) {
+    const e = einpassen(bild, db, t.i, t.q, t.s, t.q[2] - t.q[0], 0.012);
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = e.q;
+    const form = (Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x3, y2 - y3)) / (Math.hypot(x3 - x0, y3 - y0) + Math.hypot(x2 - x1, y2 - y1));
+    if (Math.abs(Math.log(form / 0.716)) < 0.08 && e.s > best) { best = e.s; sieger = e.q; }
+  }
+  const b = (sieger[2] - sieger[0] + sieger[4] - sieger[6]) / 2, hh = (sieger[7] - sieger[1] + sieger[5] - sieger[3]) / 2;
+  return { x: (sieger[0] + sieger[2] + sieger[4] + sieger[6]) / 4 - b / 2, y: (sieger[1] + sieger[3] + sieger[5] + sieger[7]) / 4 - hh / 2, b, h: hh };
+}
+
+const FB = 160, FH = 224, BLOCK = 16, SCHUB = 3;
+function fein(bild, q) {
+  const { data, width: w, height: h } = bild, m = homographie(q), g = new Float32Array(FB * FH), aus = new Float32Array(FB * FH);
+  for (let y = 0; y < FH; y++) for (let x = 0; x < FB; x++) {
+    let l = 0;
+    for (let j = 0; j < 4; j++) {
+      const u = (x + 0.25 + (j & 1) / 2) / FB, v = (y + 0.25 + (j >> 1) / 2) / FH, z = m[6] * u + m[7] * v + 1;
+      const px = Math.max(0, Math.min(w - 1, (m[0] * u + m[1] * v + m[2]) / z | 0)), py = Math.max(0, Math.min(h - 1, (m[3] * u + m[4] * v + m[5]) / z | 0));
+      const o = (py * w + px) * 4;
+      l += data[o] * 0.299 + data[o + 1] * 0.587 + data[o + 2] * 0.114;
+    }
+    g[y * FB + x] = Math.sqrt(l / 4);
+  }
+  // nur Kanten und Schrift behalten
+  for (let y = 0; y < FH; y++) for (let x = 0; x < FB; x++) {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, y - 3); j <= Math.min(FH - 1, y + 3); j++) for (let i = Math.max(0, x - 3); i <= Math.min(FB - 1, x + 3); i++) { s += g[j * FB + i]; n++; }
+    aus[y * FB + x] = g[y * FB + x] - s / n;
+  }
+  return aus;
+}
+/** Schrift und Aufteilung genau vergleichen: trennt Übersetzungen und Nachdrucke mit gleichem Motiv */
+export function feinvergleich(bild, q, vorlagen) {
+  const a = fein(bild, q);
+  return vorlagen.map((v) => {
+    const b = fein(v, rechteck(0, 0, v.width, v.height));
+    let summe = 0, gewicht = 0;
+    for (let y = BLOCK / 2; y + BLOCK + SCHUB < FH; y += BLOCK) for (let x = BLOCK / 2; x + BLOCK + SCHUB < FB; x += BLOCK) {
+      if (y > FH * 0.13 && y + BLOCK < FH * 0.47) continue;       // Motiv ist ohnehin gleich
+      let best = 0, vb = 0;
+      for (let j = 0; j < BLOCK; j++) for (let i = 0; i < BLOCK; i++) vb += b[(y + j) * FB + x + i] ** 2;
+      for (let dy = -SCHUB; dy <= SCHUB; dy++) for (let dx = -SCHUB; dx <= SCHUB; dx++) {
+        let s = 0, va = 0;
+        for (let j = 0; j < BLOCK; j++) {
+          const pa = (y + j + dy) * FB + x + dx, pb = (y + j) * FB + x;
+          for (let i = 0; i < BLOCK; i++) { const p = a[pa + i]; s += p * b[pb + i]; va += p * p; }
+        }
+        const r = s / Math.sqrt(va * vb + 1e-6);
+        if (r > best) best = r;
+      }
+      const g = Math.sqrt(vb);
+      summe += best * g; gewicht += g;
+    }
+    return summe / (gewicht || 1);
+  });
+}
+
+/** Wie ähnlich ist das Bildfenster zweier Karten? Ab GLEICH ist es dasselbe Motiv. */
+export const GLEICH = 0.8;
 export function verwandt(db, i, j) {
-  let s = 0;
-  for (let k = 0; k < DIM; k++) s += db.v[i * DIM + k] * db.v[j * DIM + k];
-  return s * db.inv[i] * db.inv[j];
+  let s = 0, a = 0, b = 0;
+  for (let k = GANZ.dim; k < DIM; k++) {
+    const x = db.v[i * DIM + k], y = db.v[j * DIM + k];
+    s += x * y; a += x * x; b += y * y;
+  }
+  return s / Math.sqrt(a * b || 1);
 }
