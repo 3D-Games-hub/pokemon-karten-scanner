@@ -60,7 +60,7 @@ try {
 
   // Knopf in der Sammlung: veralteter Preis wird neu geholt; ohne Netz bleibt der letzte Stand
   const wert = () => s.textContent('#summe'); await s.waitForFunction(() => /[1-9]/.test(document.querySelector('#summe').textContent)); const echt = await wert();
-  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; e.preis.preis = 99; o.put(e).onsuccess = ja; }; }; }));
+  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; e.preis.preis = e.preis.ab = 99; o.put(e).onsuccess = ja; }; }; }));
   await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); assert.match(await wert(), /^99,00/); console.log('echt', echt);
   await s.click('#auffrischen'); await s.waitForFunction(() => /Preise aktualisiert: [-−]/.test(document.body.textContent));
   const frisch = await wert(); assert.match(frisch, /^0,/); assert.ok(await s.isEnabled('#auffrischen')); await foto('auffrischen');

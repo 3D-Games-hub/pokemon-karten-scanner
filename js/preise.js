@@ -13,7 +13,7 @@ function werte(p, folie) {
   const z = folie ? '-holo' : '';
   const l = (k) => (p[k + z] > 0 ? p[k + z] : null);
   const w = { trend: l('trend'), ab: l('low'), t7: l('avg7'), t30: l('avg30') };
-  const preis = w.trend ?? w.t30 ?? w.t7 ?? l('avg');
+  const preis = w.trend ?? w.t30 ?? w.t7 ?? l('avg') ?? w.ab;
   return preis == null ? null : { ...w, preis, stand: p.updated, produkt: p.idProduct };
 }
 
@@ -72,5 +72,8 @@ export function karteLaden(id) {
   return laufend.get(id);
 }
 
+/** Kartenwert: das günstigste Angebot („ab“), ohne Angebot der Trend */
+export const abPreis = (p) => p?.ab ?? p?.preis ?? null;
 const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 export const euro = (n) => (n == null ? 'kein Preis' : eur.format(n));
+export const preisAngabe = (p) => (p?.ab != null ? 'ab ' : '') + euro(abPreis(p));

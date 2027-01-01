@@ -1,4 +1,4 @@
-import { euro, karteLaden, neuLaden } from './preise.js';
+import { abPreis, preisAngabe, euro, karteLaden, neuLaden } from './preise.js';
 import { FREMD } from './erkennung.js';
 import { etiketten } from './lesen.js';
 import * as speicher from './speicher.js';
@@ -233,7 +233,7 @@ async function fuerSprache(e, sprache) {
   try {
     const { ausfuehrungen: l } = await karteLaden(id), v = l.find((a) => a.id === e.variante) ?? l[0];
     Object.assign(neu, { variante: v.id, varianteName: v.name, preis: v.preis, geprueft: Date.now() });
-    melden(id === e.id ? 'Preis ist aktuell. Cardmarket gibt für diese Sprachen einen gemeinsamen Preis an.' : `Preis für ${SPRACHEN[sprache]}: ${v.preis ? euro(v.preis.preis) : 'nicht hinterlegt'}`);
+    melden(id === e.id ? 'Preis ist aktuell. Cardmarket gibt für diese Sprachen einen gemeinsamen Preis an.' : `Preis für ${SPRACHEN[sprache]}: ${v.preis ? preisAngabe(v.preis) : 'nicht hinterlegt'}`);
   } catch (f) { melden(`${f.message}. Der Preis folgt später.`); }
   return neu;
 }
@@ -268,8 +268,8 @@ async function uebernehmen(k, zusatz = {}) {
     fundZeigen(g, null, v);
   } catch (f) { leer('Speichern fehlgeschlagen: ' + f.message); }
 }
-const wertVon = (e) => e.preis?.preis ?? e.eigen ?? null;
-function preisText(e) { const w = wertVon(e); return w != null ? euro(w) : e.geprueft ? 'kein Preis' : 'Preis folgt'; }
+const wertVon = (e) => abPreis(e.preis) ?? e.eigen ?? null;
+function preisText(e) { const w = wertVon(e); return e.preis ? preisAngabe(e.preis) : w != null ? euro(w) : e.geprueft ? 'kein Preis' : 'Preis folgt'; }
 function fundZeigen(e, warten, liste) {
   const s = $('#ergebnis'), viele = liste?.length > 1;
   ausfuehrungenJetzt = liste;
@@ -278,7 +278,7 @@ function fundZeigen(e, warten, liste) {
     ${warten ? '' : `<select id="f-spr" aria-label="Sprache der Karte">${Object.entries(SPRACHEN).map(([c, n]) => `<option value="${c}"${c === e.sprache ? ' selected' : ''}>${n}</option>`).join('')}</select>`}
     <p class="preis">${warten ? '…' : esc(preisText(e))}</p>
     <p class="neben">${warten ? esc(warten) : `Gespeichert${e.menge > 1 ? `, ${e.menge}× vorhanden` : ''}${viele ? '. Welche Ausführung ist es?' : ''}`}</p></div></div>
-    ${warten ? '' : `${viele ? `<div class="chips" role="group" aria-label="Ausführung">${liste.map((v) => `<button data-v="${esc(v.id)}" aria-pressed="${v.id === e.variante}">${esc(v.name)}<b>${esc(preisFuer(e, v) ? euro(v.preis.preis) : 'kein Preis')}</b></button>`).join('')}</div>` : ''}
+    ${warten ? '' : `${viele ? `<div class="chips" role="group" aria-label="Ausführung">${liste.map((v) => `<button data-v="${esc(v.id)}" aria-pressed="${v.id === e.variante}">${esc(v.name)}<b>${esc(preisAngabe(preisFuer(e, v)))}</b></button>`).join('')}</div>` : ''}
     <div class="zeile"><button id="f-weg">Entfernen</button><button id="f-plus" aria-label="Noch eine davon">+ 1</button>${letzte.length > 1 ? '<button id="f-andere">Andere Karte</button>' : ''}<button id="f-mehr">Details</button></div>`}`;
   if (warten) return;
   $('#f-weg').onclick = async () => { await mengeAendern(aktuell, -1); leer('Entfernt. Nächste Karte in den Rahmen halten.'); };
@@ -661,8 +661,8 @@ async function detail(key, liste) {
       <label>Zustand<select id="d-zus">${opt(ZUSTAENDE, e.zustand)}</select></label>
       <div><span class="neben">Anzahl</span><div class="menge"><button id="d-minus" aria-label="Eine weniger">−</button><output>${e.menge}</output><button id="d-plus" aria-label="Eine mehr">+</button></div></div>
     </div>
-    ${p ? `<table class="werte"><tr><td>Trend</td><td>${euro(p.trend)}</td></tr><tr><td>Ab</td><td>${euro(p.ab)}</td></tr><tr><td>Schnitt 7 Tage</td><td>${euro(p.t7)}</td></tr><tr><td>Schnitt 30 Tage</td><td>${euro(p.t30)}</td></tr></table>
-    <p class="neben">Cardmarket, Stand ${esc(new Date(p.stand).toLocaleDateString('de-DE'))}. Der Preis gilt über alle Sprachen und Zustände hinweg${p.gemischt ? ' und fasst hier mehrere Auflagen zusammen, zum Beispiel 1. Edition und Unlimited' : ''}.</p>` : ''}
+    ${p ? `<table class="werte"><tr><td>Ab</td><td>${euro(p.ab)}</td></tr><tr><td>Trend</td><td>${euro(p.trend)}</td></tr><tr><td>Schnitt 7 Tage</td><td>${euro(p.t7)}</td></tr><tr><td>Schnitt 30 Tage</td><td>${euro(p.t30)}</td></tr></table>
+    <p class="neben">Cardmarket, Stand ${esc(new Date(p.stand).toLocaleDateString('de-DE'))}. ${p.ab != null ? '„Ab“ ist das günstigste Angebot' : 'Gerade kein „Ab“-Preis bekannt, deshalb gilt der Trend. Er gilt'} über alle Sprachen und Zustände hinweg${p.gemischt ? ' und fasst hier mehrere Auflagen zusammen, zum Beispiel 1. Edition und Unlimited' : ''}.</p>` : ''}
     ${p ? '' : `<label class="eigen neben">Kein Cardmarket-Preis hinterlegt. Eigener Preis in Euro<input id="d-eigen" inputmode="decimal" value="${e.eigen != null ? esc(e.eigen.toFixed(2).replace('.', ',')) : ''}" placeholder="z. B. 12,50"></label>`}
     <div class="zeile">${p?.produkt ? `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${+p.produkt}">Bei Cardmarket ansehen</a>` : `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(`${englisch(e)} ${e.nr.split('/')[0]}`)}">Bei Cardmarket suchen</a>`}
     <button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
@@ -785,7 +785,7 @@ function sammlungZeigen() {
   $('#anzahl').textContent = stueck ? `${stueck} ${stueck === 1 ? 'Karte' : 'Karten'}${ohnePreis ? `, ${ohnePreis} ohne Preis` : ''}` : 'Noch keine Karten';
   $('#auffrischen').hidden = !a.length;
   const st = a.map((e) => e.preis?.stand).filter(Boolean).sort().pop();
-  $('#stand').textContent = st ? `Cardmarket-Trendpreise vom ${new Date(st).toLocaleDateString('de-DE')}` : '';
+  $('#stand').textContent = st ? `Günstigste Angebote („ab“) bei Cardmarket vom ${new Date(st).toLocaleDateString('de-DE')}` : '';
   const w = glatt($('#filtertext').value), wert = (e) => wertVon(e) ?? -1;
   const ord = {
     neu: (x, y) => y.neu - x.neu, wert: (x, y) => wert(y) - wert(x), name: (x, y) => x.name.localeCompare(y.name, 'de'),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ausfuehrungen } from '../js/preise.js';
+import { abPreis, ausfuehrungen, preisAngabe } from '../js/preise.js';
 const cm = (idProduct, trend, holo) => ({ cardmarket: { idProduct, trend, 'trend-holo': holo, updated: '2027-01-01T00:00:00Z' } });
 const preise = (k) => ausfuehrungen(k).map((v) => [v.id, v.preis?.preis ?? null]);
 
@@ -20,3 +20,12 @@ test('Reverse ohne eigene Angabe nutzt den Folienpreis der Normalkarte, der Meis
 ] }), [['normal', 0.05], ['reverse', 1.32], ['reverse-masterball', null]]));
 test('Ohne Einzelangaben gelten die einfachen Ausführungen', () => assert.deepEqual(preise({ variants: { normal: false, holo: true, reverse: true }, pricing: cm(5, 3, 2) }), [['holo', 3], ['reverse', 2]]));
 test('Karte ohne Cardmarket-Daten', () => assert.deepEqual(preise({ variants: { normal: true } }), [['normal', null]]));
+test('Kartenwert ist der Ab-Preis, auch bei Folie, sonst der Trend', () => {
+  const p = { cardmarket: { idProduct: 1, trend: 0.14, low: 0.02, 'trend-holo': 0.38, 'low-holo': 0.08 } };
+  const l = ausfuehrungen({ variants_detailed: [{ type: 'normal', pricing: p }, { type: 'reverse', pricing: p }] });
+  assert.deepEqual(l.map((v) => abPreis(v.preis)), [0.02, 0.08]);
+  assert.match(preisAngabe(l[0].preis), /^ab 0,02/);
+  assert.match(preisAngabe({ preis: 3, trend: 3, ab: null }), /^3,00/);
+  assert.equal(abPreis(ausfuehrungen({ pricing: { cardmarket: { low: 2, trend: 0 } } })[0].preis), 2);
+  assert.equal(preisAngabe(null), 'kein Preis');
+});
