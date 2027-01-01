@@ -1,14 +1,17 @@
 // Verkaufsliste: Preisvorschläge, Datei für TCG PowerTools und Liste nach Sets. Ohne Browser testbar.
 
+import { abPreis } from './preise.js';
+
 // Schreibweise, wie TCG PowerTools und Cardmarket sie erwarten. Fehlt die Sprache in der Datei,
 // stellt PowerTools ungefragt „Englisch“ ein. Unbekanntes wird deshalb nicht ausgegeben, auch Chinesisch nicht:
 // Cardmarket trennt vereinfacht und traditionell, die App nicht.
 const SPRACHE = {
   de: 'German', en: 'English', fr: 'French', it: 'Italian', es: 'Spanish', pt: 'Portuguese', ja: 'Japanese', ko: 'Korean',
 };
-// Cardmarket nennt den Trend nur über alle Zustände hinweg. Die Abschläge sind eine Faustregel, keine Marktdaten.
+// Grundlage ist der „Ab“-Preis, ersatzweise der Trend. „Ab“ ist schon das günstigste Angebot über alle Zustände,
+// deshalb ist der Abschlag (Faustregel, keine Marktdaten) von sich aus aus.
 export const ABSCHLAG = { MT: 1, NM: 1, EX: 0.85, GD: 0.7, LP: 0.55, PL: 0.4, PO: 0.25 };
-export const REGELN = { prozent: 100, mindest: 0.02, abschlag: true };
+export const REGELN = { prozent: 100, mindest: 0.02, abschlag: false };
 export const FREI_AM_TAG = 50;      // kostenlose Änderungen je Tag bei TCG PowerTools
 
 const cent = (n) => Math.round(n * 100 + 1e-6) / 100;
@@ -21,12 +24,15 @@ export function zahl(t) {
 export const stueck = (e) => (Number.isInteger(e.verkauf) && e.verkauf > 0 ? Math.min(e.verkauf, e.menge) : 0);
 
 export function vorschlag(e, r = REGELN) {
-  if (!(e.preis?.preis > 0)) return null;
-  return Math.max(r.mindest, cent(e.preis.preis * r.prozent / 100 * (r.abschlag ? ABSCHLAG[e.zustand] ?? 1 : 1)));
+  const grund = abPreis(e.preis);
+  if (!(grund > 0)) return null;
+  return Math.max(r.mindest, cent(grund * r.prozent / 100 * (r.abschlag ? ABSCHLAG[e.zustand] ?? 1 : 1)));
 }
 /** Eigener Verkaufspreis, sonst der Vorschlag, sonst der von Hand eingetragene Wert der Karte */
 export const verkaufspreis = (e, r) => (e.vpreis > 0 ? e.vpreis : vorschlag(e, r) ?? (e.eigen > 0 ? e.eigen : null));
 
+/** „Ab“ kann ein beschädigtes oder fremdsprachiges Exemplar sein: ab 2 € Trend und weniger als der Hälfte davon warnen */
+const auffaellig = (p) => p?.ab != null && p.trend >= 2 && p.ab < p.trend / 2;
 const teile = (e) => String(e.variante).split('-');
 const erste = (e) => /1st[- ]edition/i.test(e.variante);
 export function hinweise(e) {
@@ -35,6 +41,7 @@ export function hinweise(e) {
   else if (!SPRACHE[e.sprache]) h.push('Sprache bitte bei Cardmarket wählen');
   if (e.preis?.gemischt) h.push('Preis fasst mehrere Auflagen zusammen');
   else if (!erste(e) && teile(e).length > 1 && !/-unlimited$/.test(e.variante)) h.push('Sonderausführung, Preis prüfen');
+  if (auffaellig(e.preis)) h.push(`„Ab“ weit unter Trend (${e.preis.trend.toFixed(2).replace('.', ',')} €)`);
   return h;
 }
 

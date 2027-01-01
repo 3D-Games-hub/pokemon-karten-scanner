@@ -13,16 +13,17 @@ export function verkaufZeigen(u) {
   const regeln = () => ({
     prozent: Math.min(500, Math.max(1, +u.gemerkt('v-prozent', REGELN.prozent) || 100)),
     mindest: Math.max(0.02, zahl(u.gemerkt('v-mindest', '')) ?? REGELN.mindest),
-    abschlag: u.gemerkt('v-abschlag', '1') === '1',
+    abschlag: u.gemerkt('v-abschlag-ab', '0') === '1',
   });
   const komma = (n) => (n == null ? '' : n.toFixed(2).replace('.', ','));
   const r0 = regeln();
   u.blattZeigen(`${u.kopf('Verkaufen', '<p id="v-summe" class="neben" role="status"></p>')}
     <div class="zeile"><button data-wahl="alle">Alle</button><button data-wahl="doppelte">Doppelte</button><button data-wahl="keine">Keine</button></div>
     <details><summary>Preisvorschlag anpassen</summary><div class="felder">
-      <label>Prozent vom Trend<input id="v-prozent" inputmode="numeric" value="${r0.prozent}"></label>
+      <label>Prozent vom „Ab“-Preis<input id="v-prozent" inputmode="numeric" value="${r0.prozent}"></label>
       <label>Mindestpreis in Euro<input id="v-mindest" inputmode="decimal" value="${komma(r0.mindest)}"></label></div>
-      <label class="haken"><input id="v-abschlag" type="checkbox"${r0.abschlag ? ' checked' : ''}> Abschlag bei schlechterem Zustand (Faustregel, z. B. Excellent 85 %, Played 40 %)</label></details>
+      <label class="haken"><input id="v-abschlag" type="checkbox"${r0.abschlag ? ' checked' : ''}> Zusätzlicher Abschlag bei schlechterem Zustand (Faustregel, z. B. Excellent 85 %, Played 40 %)</label></details>
+    <p class="neben">Vorgeschlagen wird der „Ab“-Preis, ohne Angebot der Trend. Er ist das günstigste Angebot über alle Sprachen und Zustände.</p>
     <div id="v-liste"></div>
     <div class="zeile"><button id="v-pt" class="haupt">Datei für TCG PowerTools</button><button id="v-tab">Verkaufsliste (CSV)</button></div>
     <p id="v-hinweis" class="neben"></p>
@@ -79,7 +80,7 @@ export function verkaufZeigen(u) {
   };
   $('#v-prozent').onchange = (e) => { u.merken('v-prozent', zahl(e.target.value) ?? 100); e.target.value = regeln().prozent; zeichnen(); };
   $('#v-mindest').onchange = (e) => { u.merken('v-mindest', e.target.value); e.target.value = komma(regeln().mindest); zeichnen(); };
-  $('#v-abschlag').onchange = (e) => { u.merken('v-abschlag', e.target.checked ? '1' : '0'); zeichnen(); };
+  $('#v-abschlag').onchange = (e) => { u.merken('v-abschlag-ab', e.target.checked ? '1' : '0'); zeichnen(); };
   $('#v-pt').onclick = async () => {
     await Promise.race([setsLaden().catch(() => {}), new Promise((ja) => setTimeout(ja, 2000))]);   // englische Setnamen, notfalls ohne
     u.weitergeben(`powertools-${u.heute()}.csv`, powertools(alle(), regeln(), (e) => ({ name: u.englisch(e), set: e.asien ? '' : setsEn[e.set ?? e.id.replace(/-[^-]*$/, '')] })).text, 'text/csv');
