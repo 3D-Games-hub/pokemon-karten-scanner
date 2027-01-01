@@ -353,6 +353,65 @@ export function feinvergleich(bild, q, vorlagen) {
   });
 }
 
+const LB = 80, LH = 112;
+function farbraster(bild, q) {
+  const { data, width: w, height: h } = bild, m = homographie(q), g = new Float32Array(LB * LH * 3);
+  for (let y = 0; y < LH; y++) for (let x = 0; x < LB; x++) for (let j = 0; j < 4; j++) {
+    const u = (x + 0.25 + (j & 1) / 2) / LB, v = (y + 0.25 + (j >> 1) / 2) / LH, z = m[6] * u + m[7] * v + 1;
+    const px = Math.max(0, Math.min(w - 1, (m[0] * u + m[1] * v + m[2]) / z | 0)), py = Math.max(0, Math.min(h - 1, (m[3] * u + m[4] * v + m[5]) / z | 0));
+    for (let k = 0; k < 3; k++) g[(y * LB + x) * 3 + k] += data[(py * w + px) * 4 + k] / 4;
+  }
+  return g;
+}
+/**
+ * Trägt die Karte das gelbe Pikachu-Logo „25“, das dem Original fehlt? Verglichen
+ * wird mit dem Bild des Originals: Anteil neu hinzugekommener gelber Fläche links
+ * oder rechts unten am Bildfenster, 0 bis 1.
+ */
+export function jubilaeum(bild, q, original) {
+  const a = farbraster(bild, q), b = farbraster(original, rechteck(0, 0, original.width, original.height));
+  // Farbstich der Beleuchtung aus dem Rest der Karte schätzen
+  const stich = [0, 1, 2].map((k) => {
+    const r = [];
+    for (let y = 8; y < LH - 8; y += 2) for (let x = 6; x < LB - 6; x += 2) {
+      if (y > LH * 0.36 && y < LH * 0.58) continue;
+      const o = (y * LB + x) * 3;
+      if (b[o] + b[o + 1] + b[o + 2] > 120) r.push((a[o + k] + 4) / (b[o + k] + 4));
+    }
+    return r.sort((x, y) => x - y)[r.length >> 1] || 1;
+  });
+  const gelb = (r, g, bl) => { const m = Math.max(r, g, 1); return m > 70 && (m - bl) / m > 0.42 && g / (r + 1) > 0.66 && g / (r + 1) < 1.12; };
+  // Das Logo ist etwa 12 x 11 Punkte groß und sitzt je nach Karte etwas höher oder tiefer
+  const neu = new Uint8Array(LB * LH);
+  for (let p = 0, o = 0; p < LB * LH; p++, o += 3) {
+    const r = a[o] / stich[0], g = a[o + 1] / stich[1], bl = a[o + 2] / stich[2];
+    if (gelb(r, g, bl) && Math.abs(r - b[o]) + Math.abs(g - b[o + 1]) + Math.abs(bl - b[o + 2]) > 75) neu[p] = 1;
+  }
+  let best = 0, stelle = null;
+  for (let y = Math.round(LH * 0.38); y + 9 <= LH * 0.57; y++) for (const [von, bis] of [[3, 7], [LB - 18, LB - 13]]) for (let x = von; x <= bis; x++) {
+    let n = 0;
+    for (let j = 0; j < 9; j++) for (let i = 0; i < 10; i++) n += neu[(y + j) * LB + x + i];
+    if (n / 90 > best) { best = n / 90; stelle = [x - 2, y - 2]; }
+  }
+  if (!stelle) return 0;
+  // Passt das Original an dieser Stelle weiterhin, ist es nur gelbes Licht auf gelbem Bild
+  const X0 = Math.max(1, stelle[0]), Y0 = stelle[1], X1 = Math.min(LB - 1, X0 + 14), Y1 = Y0 + 13;
+  let passt = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    let r = 0;
+    for (let k = 0; k < 3; k++) {
+      let sa = 0, sb = 0, aa = 0, bb = 0, ab = 0, n = 0;
+      for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
+        const u = a[((y + dy) * LB + x + dx) * 3 + k], v = b[(y * LB + x) * 3 + k];
+        sa += u; sb += v; aa += u * u; bb += v * v; ab += u * v; n++;
+      }
+      r += (ab - sa * sb / n) / Math.sqrt((aa - sa * sa / n) * (bb - sb * sb / n) + 1) / 3;
+    }
+    passt = Math.max(passt, r);
+  }
+  return best * Math.min(1, Math.max(0, (0.75 - passt) / 0.3));
+}
+
 /** Wie ähnlich ist das Bildfenster zweier Karten? Ab GLEICH ist es dasselbe Motiv. */
 export const GLEICH = 0.8;
 export function verwandt(db, i, j) {

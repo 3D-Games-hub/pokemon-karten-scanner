@@ -15,9 +15,10 @@ Web-App, die Pokémonkarten mit der Handykamera erkennt, mit dem Cardmarket-Prei
 
 Grenzen:
 
-- Rund 1.500 westliche und 5.100 asiatische Karten lassen sich nicht über die Kamera erkennen, weil TCGdex kein passendes Bild hat. Sie sind über „Suchen“ zu finden.
+- Rund 1.100 westliche und 5.100 asiatische Karten lassen sich nicht über die Kamera erkennen, weil TCGdex kein passendes Bild hat. Sie sind über „Suchen“ zu finden.
 - Bei vielen älteren asiatischen Karten kennt die App nur das westliche Bild mit demselben Motiv. Dann hilft es, über der Kamera „Japanisch“ oder „Chinesisch“ zu wählen.
 - Japanisch und Chinesisch werden nicht automatisch unterschieden.
+- Jubiläumskarten (Celebrations, McDonald’s 2021) erkennt die App am Logo mit der 25. Ist es nicht klar zu sehen oder gibt es die Karte auch in der Ausgabe zu 30 Jahren, fragt sie nach.
 - Ob eine Karte normal, Reverse, Pokéball oder Meisterball ist, wählt man selbst.
 
 ## Entwicklung

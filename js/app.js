@@ -1,4 +1,4 @@
-import { euro, karteLaden } from './preise.js';
+import { euro, karteLaden, neuLaden } from './preise.js';
 import * as speicher from './speicher.js';
 import { stueck } from './verkauf.js';
 import { verkaufZeigen } from './verkaufsblatt.js';
@@ -25,21 +25,22 @@ function melden(t) {
 let karten = [], bereit = false, quellen = [], anVektor = [], istAsien = [];   // anVektor: Merkmal -> Karten
 const karte = (i) => karten[i];
 function einordnen(d) {
-  const lesen = (asien) => ([id, set, nr, name, zweit, bild, merkmale, zh]) => {
+  quellen = d.quellen;
+  istAsien = quellen.map((q) => /^(ja|zh-tw|zh-cn)\//.test(q));
+  const lesen = (asien) => ([id, set, nr, name, zweit, bild, merkmale, rest, geliehen]) => {
+    const zh = asien && rest;      // westlich steht hier die aufgedruckte Nummer, falls sie abweicht
     const s = (asien ? d.setsAsien : d.sets)[set];
-    return { id: asien ? 'ja:' + id : id, asien, set, nr, name, en: [zweit, zh].filter(Boolean).join(' '), ja: asien && !!zweit, zh: asien && !!zh, bild, merkmale, setName: asien ? [set, s?.[0]].filter(Boolean).join(' ') : s?.[0] ?? set, von: s?.[1] };
+    return { id: asien ? 'ja:' + id : id, asien, set, nr, name, en: [zweit, zh].filter(Boolean).join(' '), ja: asien && !!zweit, zh: asien && !!zh, bild, merkmale, gedruckt: !asien && rest, geliehen: asien ? !merkmale.some((v) => istAsien[v]) : !!geliehen, setName: asien ? [set, s?.[0]].filter(Boolean).join(' ') : s?.[0] ?? set, von: s?.[1] };
   };
   karten = [...d.karten.map(lesen(false)), ...d.asien.map(lesen(true))];
-  quellen = d.quellen;
   anVektor = quellen.map(() => []);
-  istAsien = d.quellen.map((q) => /^(ja|zh-tw|zh-cn)\//.test(q));
   karten.forEach((k, i) => { k.i = i; k.merkmale.forEach((v) => anVektor[v].push(k)); });
 }
 // Welche Karten infrage kommen, richtet sich nach der Auswahl über der Kamera
 const MODI = { auto: () => true, west: (k) => !k.asien, ja: (k) => k.asien && k.ja, zh: (k) => k.asien && k.zh };
 let modus = MODI[gemerkt('modus')] ? gemerkt('modus') : 'auto';
 const bildUrl = (b, q = 'low') => (!b ? 'icons/ohne-bild.svg' : `https://assets.tcgdex.net/${b}/${q}.webp`);
-const nummer = (k) => (k.von && /^\d+$/.test(k.nr) ? `${k.nr}/${k.von}` : k.nr);
+const nummer = (k) => k.gedruckt || (k.von && /^\d+$/.test(k.nr) ? `${k.nr}/${k.von}` : k.nr);
 
 const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
 const offen = new Map(); let lauf = 0;
@@ -95,23 +96,27 @@ async function preisHolen(key) {
   return umstellen(key, v ? { variante: v.id, varianteName: v.name, preis: preisFuer(jetzt, v), geprueft: Date.now() } : { geprueft: Date.now() });
 }
 let aktualisiert = false;
-async function preiseAuffrischen() {
+/** Beim Öffnen nur ältere Preise; mit alle = true (Knopf) jede Karte neu abfragen */
+async function preiseAuffrischen(alle = false) {
   if (aktualisiert) return;
-  const faellig = [...sammlung.values()].filter((e) => !(Date.now() - e.geprueft < 20 * 36e5)).map((e) => e.key);
+  const faellig = [...sammlung.values()].filter((e) => alle || !(Date.now() - e.geprueft < 20 * 36e5)).map((e) => e.key);
   if (!faellig.length) return;
-  aktualisiert = true;
-  let fertig = 0, fehl = 0;
+  aktualisiert = true; $('#auffrischen').disabled = true;
+  if (alle) neuLaden();
+  const gesamt = () => [...sammlung.values()].reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0);
+  const vorher = gesamt(), anzahl = faellig.length; let fehl = 0;
   const arbeiter = async () => {
     while (faellig.length) {
-      const key = faellig.pop();
-      try { await preisHolen(key); fertig++; } catch { fehl++; }
+      try { await preisHolen(faellig.pop()); } catch { fehl++; }
       $('#stand').textContent = `Preise werden aktualisiert … noch ${faellig.length}`;
     }
   };
   await Promise.all([1, 2, 3, 4, 5].map(arbeiter));
-  aktualisiert = false;
+  aktualisiert = false; $('#auffrischen').disabled = false;
   sammlungZeigen();
-  if (fehl) melden(`${fehl} Preise nicht erreichbar, letzter Stand bleibt`);
+  const d = Math.round((gesamt() - vorher) * 100) / 100;
+  if (fehl) melden(`${fehl} von ${anzahl} Preisen nicht erreichbar, dort bleibt der letzte Stand`);
+  else if (alle) melden(d ? `Preise aktualisiert: ${d > 0 ? '+' : ''}${euro(d)}` : 'Preise aktualisiert, der Wert ist unverändert');
 }
 
 // Vorgabe für die nächsten Scans; asiatische Karten bringen ihre Sprache selbst mit
@@ -137,8 +142,7 @@ async function andereAusgaben(e, sprache) {
   const l = [...new Map(liste.flatMap((i) => anVektor[i]).filter(gruppe).map((x) => [x.id, x])).values()];
   const gleicherName = l.filter((x) => x.name === k.name);
   // Ausgaben mit eigenem Bild sind gesichert, die übrigen nur über das Motiv zugeordnet
-  const geraten = (x) => x.asien && !x.merkmale.some((v) => istAsien[v]);
-  return (gleicherName.length ? gleicherName : l).sort((a, b) => geraten(a) - geraten(b)).slice(0, 20);
+  return (gleicherName.length ? gleicherName : l).sort((a, b) => a.geliehen - b.geliehen).slice(0, 20);
 }
 /** Nachfragen, wenn es mehrere Ausgaben gibt. null = abgebrochen */
 function ausgabeWaehlen(liste, sprache) {
@@ -298,7 +302,7 @@ function bewerten(treffer) {
   const karten = new Map();
   for (const e of gleiche) for (const k of anVektor[e.i]) {
     // Ohne eigenes Bild ist nur das Motiv bekannt, nicht die Auflage
-    const fremdbild = k.asien && !istAsien[e.i];
+    const fremdbild = k.geliehen;
     if (passt(k) && (fremdbild || top.s - e.s < 0.1)) karten.set(k.id, { ...k, s: Math.max(e.s, karten.get(k.id)?.s ?? 0), fremdbild });
   }
   const l = [...karten.values()].sort((x, y) => x.fremdbild - y.fremdbild || y.s - x.s), erste = l.find((k) => !k.fremdbild);
@@ -368,7 +372,7 @@ function vorlage(pfad) {
 async function verfeinern(e) {
   const proben = [], gesehen = new Set();
   for (const t of e.gleiche) for (const k of anVektor[t.i]) {
-    if (!MODI[modus](k) || (k.asien && !istAsien[t.i])) continue;
+    if (!MODI[modus](k) || k.geliehen) continue;
     for (const pfad of new Set([quellen[t.i], k.bild])) {
       if (proben.length === 14 || gesehen.has(k.id + pfad)) continue;
       gesehen.add(k.id + pfad); proben.push({ k, pfad });
@@ -390,12 +394,26 @@ async function verfeinern(e) {
   for (const k of auflagen) if (!k.asien && k.je.de && k.je.en && Math.abs(k.je.de - k.je.en) > 0.05) k.sprache = k.je.de > k.je.en ? 'de' : 'en';
   return { ...e, auflagen, vorschlaege: [...new Map([...l, ...e.vorschlaege].map((k) => [k.id, k])).values()].slice(0, 12) };
 }
+// Jubiläumskarten zeigen das Bild des Originals. Die zum 25. tragen ein gelbes
+// Pikachu-Logo; wie die Karten zum 30. aussehen, ist nicht geprüft, dort wird gefragt.
+const JAHRE_25 = new Set(['cel25cc', '2021swsh']), JAHRE_30 = new Set(['30th-c']);
+async function jubilaeumPruefen(e) {
+  const l = [...new Map(e.gleiche.flatMap((t) => anVektor[t.i].filter((k) => k.geliehen && MODI[modus](k)).map((k) => [k.id, { ...k, t: t.i }]))).values()];
+  const k25 = l.filter((k) => JAHRE_25.has(k.set)), k30 = l.filter((k) => JAHRE_30.has(k.set));
+  // Nur wenn das Original westlich ist; japanische Karten haben eigene Jubiläumssets
+  if (!(k25.length + k30.length) || e.auflagen.some((k) => k.asien)) return e;
+  let wert = 0.4;                    // unklar: nachfragen
+  if (k25.length) wert = await vorlage(quellen[k25[0].t]).then((original) => fragen({ art: 'logo', original })).then((a) => a.wert, () => 0.4);
+  else wert = 0;
+  const auflagen = wert >= 0.6 ? [...k25, ...k30] : wert <= 0.2 ? [...e.auflagen, ...k30] : [...k25, ...k30, ...e.auflagen];
+  return { ...e, auflagen, jubilaeum: auflagen.length > 1, vorschlaege: [...new Map([...auflagen, ...e.auflagen, ...k25, ...k30, ...e.vorschlaege].map((k) => [k.id, k])).values()].slice(0, 12) };
+}
 async function annehmen(grob, treffer) {
   gesperrt = new Set(treffer.filter((t) => t.gleich).map((t) => t.i));
   navigator.vibrate?.(40);
-  const e = await verfeinern(grob).catch((f) => { console.warn('Feinvergleich', f); return grob; });
+  const e = await verfeinern(grob).catch((f) => { console.warn('Feinvergleich', f); return grob; }).then(jubilaeumPruefen);
   letzte = e.vorschlaege;
-  if (e.auflagen.length !== 1) auswahlZeigen(e.auflagen.length ? e.auflagen : e.vorschlaege, 'Gleiches Bild in mehreren Sets. Welche Nummer steht unten auf der Karte?');
+  if (e.auflagen.length !== 1) auswahlZeigen(e.auflagen.length ? e.auflagen : e.vorschlaege, e.jubilaeum ? 'Original oder Jubiläumskarte? Achte auf das Logo mit 25 oder 30.' : 'Gleiches Bild in mehreren Sets. Welche Nummer steht unten auf der Karte?');
   else await uebernehmen(e.auflagen[0]);
 }
 const hinweis = (t) => { if ($('#hinweis').textContent !== t) $('#hinweis').textContent = t; };
@@ -603,6 +621,7 @@ function sammlungZeigen() {
   $('#summe').textContent = euro(a.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0));
   const ohnePreis = a.filter((e) => wertVon(e) == null).length;
   $('#anzahl').textContent = stueck ? `${stueck} ${stueck === 1 ? 'Karte' : 'Karten'}${ohnePreis ? `, ${ohnePreis} ohne Preis` : ''}` : 'Noch keine Karten';
+  $('#auffrischen').hidden = !a.length;
   const st = a.map((e) => e.preis?.stand).filter(Boolean).sort().pop();
   $('#stand').textContent = st ? `Cardmarket-Trendpreise vom ${new Date(st).toLocaleDateString('de-DE')}` : '';
   const w = glatt($('#filtertext').value), wert = (e) => wertVon(e) ?? -1;
@@ -617,6 +636,7 @@ function sammlungZeigen() {
 $('#liste').onclick = (e) => { const b = e.target.closest('button'); if (b) detail(b.dataset.key); };
 $('#filtertext').oninput = sammlungZeigen;
 $('#sortierung').onchange = sammlungZeigen;
+$('#auffrischen').onclick = () => preiseAuffrischen(true);
 
 $('nav').onclick = (e) => {
   const z = e.target.dataset.ziel; if (!z) return;

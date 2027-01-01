@@ -66,6 +66,9 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 .knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #summe { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #anzahl, #stand { color: var(--leise); font-size: 14px; }
+#preisstand { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#auffrischen { flex: none; }
+#auffrischen:disabled { opacity: .6; }
 #filter { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 8px; }
 #liste { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 10px; margin-top: 12px; }
 #liste button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; position: relative; border-radius: 6px; }

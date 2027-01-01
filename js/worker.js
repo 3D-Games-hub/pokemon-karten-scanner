@@ -1,4 +1,4 @@
-import { DIM, GLEICH, VERSION, datenbank, erkennen, feinvergleich, finden, verwandt } from './erkennung.js';
+import { DIM, GLEICH, VERSION, datenbank, erkennen, feinvergleich, finden, jubilaeum, verwandt } from './erkennung.js';
 
 let db, masken, letztes;
 // Jede Nachricht trägt eine Nummer, die Antwort dieselbe.
@@ -23,6 +23,8 @@ onmessage = async ({ data: { nr, art, ...d } }) => {
       // alle Bilder mit demselben Motiv, das ähnlichste zuerst
       const s = Float32Array.from({ length: db.n }, (_, i) => Math.max(...d.von.map((v) => verwandt(db, v, i))));
       postMessage({ nr, liste: [...s.keys()].filter((i) => s[i] >= GLEICH).sort((a, b) => s[b] - s[a]) });
+    } else if (art === 'logo') {
+      postMessage({ nr, wert: jubilaeum(letztes.bild, letztes.q, d.original) });
     } else if (art === 'fein') {
       postMessage({ nr, werte: feinvergleich(letztes.bild, letztes.q, d.vorlagen) });
     }

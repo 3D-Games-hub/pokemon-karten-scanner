@@ -5,7 +5,7 @@
 // Aufruf: node test/erkennung.mjs [Anzahl] [Startwert] [Schwierigkeit]
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
-import { GLEICH, datenbank, erkennen, feinvergleich, homographie, verwandt } from '../js/erkennung.js';
+import { GLEICH, datenbank, erkennen, feinvergleich, homographie, jubilaeum, verwandt } from '../js/erkennung.js';
 
 const N = +(process.argv[2] ?? 100), HART = +(process.argv[4] ?? 1);
 let saat = +(process.argv[3] ?? 1) * 7919;
@@ -69,8 +69,8 @@ export function foto(k, hg) {
 
 const zeilen = []; let ms = 0;
 for (let n = 0; n < N; n++) {
-  // NUR=ja/ beschränkt auf eine Bildsprache
-  let i; do i = z(0, db.n) | 0; while (process.env.NUR && !d.quellen[i].startsWith(process.env.NUR));
+  // NUR=ja/ beschränkt auf Bilder, deren Adresse so anfängt (regulärer Ausdruck)
+  let i; do i = z(0, db.n) | 0; while (process.env.NUR && !new RegExp('^(' + process.env.NUR + ')').test(d.quellen[i]));
   const j = z(0, db.n) | 0;
   const k = await bild(i), hg = await bild(j);
   if (!k || !hg) continue;
@@ -94,8 +94,11 @@ for (let n = 0; n < N; n++) {
     const w = feinvergleich(f.bild, t[0].q, v), m = Math.max(...w), nah = l.filter((_, x) => m - w[x] < 0.06), asia = (x) => /^(ja|zh)/.test(d.quellen[x]);
     fein = { n: l.length, sprache: asia(l[w.indexOf(m)].i) === asia(i), dabei: nah.some((e) => e.i === i), wahl: nah.length };
   }
+  // LOGO=1: Originale ohne Jubiläumslogo dürfen keinen hohen Wert bekommen
+  let logo;
+  if (process.env.LOGO && ok) { const o = await bild(t[0].i); logo = jubilaeum(f.bild, t[0].q, { data: o.d, width: o.w, height: o.h }); }
   const art = (w) => t.find((e) => gl(e) && /^(ja|zh-tw)\//.test(d.quellen[e.i]) === w)?.s;
-  zeilen.push({ fein, asien: art(true), west: art(false), id: d.quellen[i], top: d.quellen[t[0].i], ok, s: t[0].s, a: fremd ? t[0].s - fremd.s : 1, auflagen: auflagen.length, enthalten: auflagen.some((e) => e.i === i) });
+  zeilen.push({ logo, fein, asien: art(true), west: art(false), id: d.quellen[i], top: d.quellen[t[0].i], ok, s: t[0].s, a: fremd ? t[0].s - fremd.s : 1, auflagen: auflagen.length, enthalten: auflagen.some((e) => e.i === i) });
 }
 if (process.env.JSONZEILEN) for (const r of zeilen) console.log(JSON.stringify(r));
 else {

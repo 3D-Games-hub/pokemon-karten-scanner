@@ -58,6 +58,16 @@ try {
   console.log('Nachholen:', (await s.locator('#blatt .treffer button').allTextContents()).join(' | ')); if (await s.locator('#blatt .treffer').count()) await s.locator('.treffer button', { hasText: '076/187' }).click();
   await s.waitForFunction(() => /^SV/.test(document.querySelector('#blatt .kopf .neben')?.textContent)); assert.equal(await s.locator('#d-passt').count(), 0); await s.click('[data-zu]');
 
+  // Knopf in der Sammlung: veralteter Preis wird neu geholt; ohne Netz bleibt der letzte Stand
+  const wert = () => s.textContent('#summe'); await s.waitForFunction(() => /[1-9]/.test(document.querySelector('#summe').textContent)); const echt = await wert();
+  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; e.preis.preis = 99; o.put(e).onsuccess = ja; }; }; }));
+  await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); assert.match(await wert(), /^99,00/); console.log('echt', echt);
+  await s.click('#auffrischen'); await s.waitForFunction(() => /Preise aktualisiert: [-−]/.test(document.body.textContent));
+  assert.equal(await wert(), echt); assert.ok(await s.isEnabled('#auffrischen')); await foto('auffrischen');
+  await s.route('**/api.tcgdex.net/**', (r) => r.abort()); await s.click('#auffrischen');
+  await s.waitForFunction(() => /1 von 1 Preisen nicht erreichbar/.test(document.body.textContent));
+  assert.equal(await wert(), echt); assert.ok(await s.isEnabled('#auffrischen')); await s.unroute('**/api.tcgdex.net/**'); console.log('Auffrischen', echt);
+
   // Stopp beendet die Kamera und führt zur Sammlung
   await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])'); await foto('stopp'); await s.click('#stopp');
   assert.ok(await s.isVisible('#sammlung')); assert.equal(await s.evaluate(() => document.querySelector('#video').srcObject), null);

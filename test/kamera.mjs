@@ -63,7 +63,7 @@ try {
     const [datei, name] = f.split('='); const t = Date.now();
     await s.setInputFiles('#foto', datei);
     await s.waitForFunction(() => /wird gesucht/.test(document.querySelector('#ergebnis').textContent)); await s.waitForFunction(() => !/wird (gesucht|geladen)/.test(document.querySelector('#ergebnis').textContent), null, { timeout: 30000 });
-    console.log('Foto', name, Date.now() - t, 'ms:', (await s.textContent('#ergebnis')).replace(/\s+/g, ' ').trim().slice(0, 260)); await foto('foto-' + datei.slice(-9, -5));
+    console.log('Foto', name, Date.now() - t, 'ms:', (await s.textContent('#ergebnis')).replace(/\s+/g, ' ').trim().slice(0, 260)); await foto('foto-' + datei.split('/').pop().replace(/\.\w+$/, '').slice(-8));
   }
   console.log('Fehler:', fehler.filter((f) => !/ERR_INTERNET|ERR_CONNECTION/.test(f)));
 } catch (e) {

@@ -83,6 +83,20 @@ for (const k of en) if (k.image && k.illustrator && k.dexId?.length && west.has(
   const f = fingerabdruck(k, k.dexId, k.illustrator, sets);
   motive.set(f, [...(motive.get(f) ?? []), k.id]);
 }
+// Dasselbe gilt für westliche Karten ohne Bild, etwa aus McDonald's-Aktionen und
+// Trainer-Kits. Bei Trainern zählt statt des Pokémon der Name.
+const nackt = (k) => fingerabdruck(k, k.dexId?.length ? k.dexId : [k.name.toLowerCase().replace(/[^a-z0-9]/g, '')], k.illustrator, {});
+const vorbilder = new Map();
+for (const k of en) if (k.illustrator && (west.get(k.id)?.bild_en || west.get(k.id)?.bild_de)) vorbilder.set(nackt(k), [...(vorbilder.get(nackt(k)) ?? []), k.id]);
+// Nachdrucke der „Klassischen Kollektion“ von Celebrations tragen Bild und Nummer des Originals
+const KLASSIK = 'base1-2 base1-4 base1-15 base1-73 base5-8 base5-15 gym2-15 basep-24 neo1-20 neo3-66 ex4-9 ex7-86 ex12-88 ex15-93 pop5-17 dp4-15 pl2-109 pl3-145 hgss1-107 bw1-113 bw1-114 bw4-54 xy1-97 xy6-76 sm2-60'.split(' ');
+for (const k of en) {
+  const e = west.get(k.id);
+  if (!e || e.bild_en || e.bild_de) continue;
+  const klassik = /^cel25cc-CC(\d+)$/.exec(k.id), v = klassik && west.get(KLASSIK[klassik[1] - 1]);
+  e.vorbild = v ? [v.id] : k.illustrator ? vorbilder.get(nackt(k)) ?? [] : [];
+  if (v) { e.gedruckt = sets[v.set]?.[1] && v.set !== 'basep' ? `${v.nr}/${sets[v.set][1]}` : v.nr; e.de = v.de ?? e.de; }
+}
 for (const e of asien.values()) e.west = e.dex && e.illu ? motive.get(fingerabdruck(e.k, e.dex, e.illu, setsAsien)) ?? [] : [];
 
 /* ---------- Merkmale ---------- */
@@ -125,10 +139,12 @@ const quellen = [...vektoren.keys()], stelle = new Map(quellen.map((q, i) => [q,
 const bin = new Int8Array(quellen.length * DIM);
 quellen.forEach((q, i) => bin.set(vektoren.get(q), i * DIM));
 const benutzt = (alle, l) => Object.fromEntries(Object.entries(alle).filter(([id]) => l.has(id)));
-const westRaus = [...west.values()].map((k) => [
-  // id, set, nummer, name, anderer Name, Bild, Merkmale
-  k.id, k.set, k.nr, k.de ?? k.en, k.en && k.de && k.en !== k.de ? k.en : 0, k.quelle ? k.bild_de ?? k.bild_en : '', k.quelle ? [stelle.get(k.quelle)] : [],
-]);
+const westRaus = [...west.values()].map((k) => {
+  const v = k.quelle ? [] : (k.vorbild ?? []).map((id) => west.get(id)).filter((x) => x?.quelle);
+  const bild = k.quelle ? k.bild_de ?? k.bild_en : v[0] ? v[0].bild_de ?? v[0].bild_en : '';
+  // id, set, nummer, name, anderer Name, Bild, Merkmale, aufgedruckte Nummer, Bild vom Original geliehen
+  return [k.id, k.set, k.nr, k.de ?? k.en, k.en && k.de && k.en !== k.de ? k.en : 0, bild, k.quelle ? [stelle.get(k.quelle)] : v.map((x) => stelle.get(x.quelle)), ...(v.length ? [k.gedruckt ?? 0, 1] : [])];
+});
 const asienRaus = [...asien.values()].map((k) => {
   const w = k.west.map((id) => west.get(id)).filter((x) => x?.quelle);
   const name = w[0] ? w[0].de ?? w[0].en : k.dex?.length === 1 ? deutsch.get(k.dex[0])?.n : undefined;

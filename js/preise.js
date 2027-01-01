@@ -46,6 +46,9 @@ export function ausfuehrungen(k) {
 }
 
 const laufend = new Map();
+let frischBis = 0;
+/** Zwischenspeicher leeren, damit die nächsten Abfragen wirklich neu laden */
+export function neuLaden() { laufend.clear(); frischBis = Date.now() + 5 * 6e4; }
 /** {ausfuehrungen:[{id,name,preis}]} ; wirft bei Netzfehler */
 export function karteLaden(id) {
   if (!laufend.has(id)) {
@@ -54,7 +57,7 @@ export function karteLaden(id) {
       const asien = id.startsWith('ja:'), kennung = asien ? id.slice(3) : id;
       // Englisch zuerst: Deutsch übersetzt auch die Ausführungen
       for (const s of asien ? ['ja', 'zh-tw', 'zh-cn'] : ['en', 'de']) {
-        const a = await fetch(`${API}/${s}/cards/${encodeURIComponent(kennung)}`, { signal: AbortSignal.timeout?.(15000) });
+        const a = await fetch(`${API}/${s}/cards/${encodeURIComponent(kennung)}`, { signal: AbortSignal.timeout?.(15000), cache: Date.now() < frischBis ? 'no-cache' : 'default' });
         if (a.status === 404) continue;
         if (!a.ok) throw new Error('Preise gerade nicht erreichbar');
         fund = await a.json();
