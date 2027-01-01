@@ -80,7 +80,10 @@ export function verkaufZeigen(u) {
   $('#v-prozent').onchange = (e) => { u.merken('v-prozent', zahl(e.target.value) ?? 100); e.target.value = regeln().prozent; zeichnen(); };
   $('#v-mindest').onchange = (e) => { u.merken('v-mindest', e.target.value); e.target.value = komma(regeln().mindest); zeichnen(); };
   $('#v-abschlag').onchange = (e) => { u.merken('v-abschlag', e.target.checked ? '1' : '0'); zeichnen(); };
-  $('#v-pt').onclick = () => u.weitergeben(`powertools-${u.heute()}.csv`, powertools(alle(), regeln(), (e) => ({ name: u.englisch(e), set: e.asien ? '' : setsEn[e.set ?? e.id.replace(/-[^-]*$/, '')] })).text, 'text/csv');
+  $('#v-pt').onclick = async () => {
+    await Promise.race([setsLaden().catch(() => {}), new Promise((ja) => setTimeout(ja, 2000))]);   // englische Setnamen, notfalls ohne
+    u.weitergeben(`powertools-${u.heute()}.csv`, powertools(alle(), regeln(), (e) => ({ name: u.englisch(e), set: e.asien ? '' : setsEn[e.set ?? e.id.replace(/-[^-]*$/, '')] })).text, 'text/csv');
+  };
   $('#v-tab').onclick = () => u.weitergeben(`verkaufsliste-${u.heute()}.csv`, tabelle(alle(), regeln(), { sprachen: u.sprachen, zustaende: u.zustaende }), 'text/csv');
   zeichnen();
 }

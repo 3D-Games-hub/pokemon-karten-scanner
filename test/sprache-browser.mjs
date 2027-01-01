@@ -100,6 +100,12 @@ try {
   const titel = await s.locator('#liste h2, #liste h3').allTextContents(); console.log('Überschriften:', titel.join(' | ')); assert.equal(titel[0], 'Deutsch'); assert.ok(titel.includes('Japanisch')); await foto('sortierung');
   await s.reload(); await bereit(); assert.equal(await s.inputValue('#sortierung'), 'sprache');
 
+  // Karte, die ohne Preis gespeichert wurde, bekommt ihn beim nächsten Öffnen samt Cardmarket-Nummer
+  await s.click('[data-ziel=scannen]'); await holen('Mega-Camerupt-ex M1L 013', '013/63'); await s.waitForFunction(() => /Mega-Camerupt.*€/s.test(document.querySelector('#ergebnis').textContent));
+  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result.find((y) => y.id === 'ja:M1L-013'); e.preis = null; e.geprueft = Date.now() - 36e5; o.put(e).onsuccess = ja; }; }; }));
+  await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); await s.waitForSelector('#ohnepreis', { state: 'hidden' });
+  await s.click('#verkaufen'); assert.doesNotMatch(await s.textContent('#v-liste'), /keine Cardmarket-Nummer/); await s.click('[data-zu]'); console.log('Nummer nachgeholt');
+
   // Stopp beendet die Kamera und führt zur Sammlung
   await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])'); await foto('stopp'); await s.click('#stopp');
   assert.ok(await s.isVisible('#sammlung')); assert.equal(await s.evaluate(() => document.querySelector('#video').srcObject), null);

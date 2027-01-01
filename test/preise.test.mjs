@@ -29,3 +29,10 @@ test('Kartenwert ist der Ab-Preis, auch bei Folie, sonst der Trend', () => {
   assert.equal(abPreis(ausfuehrungen({ pricing: { cardmarket: { low: 2, trend: 0 } } })[0].preis), 2);
   assert.equal(preisAngabe(null), 'kein Preis');
 });
+test('Produkt nur bei der Karte: gilt für die gewöhnliche Ausführung, nicht für Sonderdrucke', () => {
+  const pricing = cm(7, 9.35);
+  assert.deepEqual(preise({ pricing, variants_detailed: [{ type: 'holo', size: 'standard' }] }), [['holo', 9.35]]);
+  assert.deepEqual(preise({ pricing, variants_detailed: [{ type: 'holo' }, { type: 'holo', stamp: ['x'] }] }), [['holo', 9.35], ['holo-x', null]]);
+  assert.deepEqual(preise({ pricing, variants_detailed: [{ type: 'holo', stamp: ['x'] }, { type: 'holo', foil: 'cosmos' }] }).map((v) => v[1]), [null, null]);
+  assert.deepEqual(preise({ pricing, variants_detailed: [{ type: 'holo', pricing: cm(8, 1) }] }), [['holo', 1]]);
+});

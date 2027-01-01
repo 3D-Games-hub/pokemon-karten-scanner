@@ -24,6 +24,12 @@ export function ausfuehrungen(k) {
     ? genau.map((v) => ({ ...v, p: v.pricing?.cardmarket ?? null }))
     : Object.entries(k.variants ?? {}).filter(([n, an]) => an && NAMEN[n]).map(([type]) => ({ type, p: k.pricing?.cardmarket ?? null }));
   if (!roh.length) roh.push({ type: 'normal', p: k.pricing?.cardmarket ?? null });
+  // Oft steht das Produkt nur bei der Karte selbst: Es gehört zu den gewöhnlichen Ausführungen, bei nur einer zu dieser
+  const haupt = k.pricing?.cardmarket;
+  if (haupt && !roh.some((v) => v.p?.idProduct === haupt.idProduct)) {
+    const schlicht = roh.filter((v) => !v.foil && !v.stamp?.length && (!v.subtype || v.subtype === 'unlimited'));
+    if (!schlicht.some((v) => v.p)) for (const v of roh.length === 1 ? roh : schlicht) v.p ??= haupt;
+  }
   // Fehlt beim einfachen Reverse die eigene Angabe, gilt das Produkt der Normalkarte
   const normal = roh.find((v) => v.type === 'normal' && !v.foil && !v.stamp?.length && v.p);
   for (const v of roh) if (v.type === 'reverse' && !v.p && !v.foil && !v.subtype && !v.stamp?.length && normal) v.p = normal.p;

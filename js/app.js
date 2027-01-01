@@ -113,12 +113,12 @@ async function ausgabenAngleichen() {
     if (l.length === 1 && sammlung.get(e.key) === e) await umstellen(e.key, { ...angaben(l[0]), fremd: false, variante: '?', varianteName: '', preis: null, eigen: null, geprueft: 0 });
   }
 }
-/** Beim Öffnen nur ältere Preise; mit alle = true (Knopf) jede Karte neu abfragen */
+/** Beim Öffnen nur ältere und fehlende Preise; mit alle = true (Knopf) jede Karte neu abfragen */
 async function preiseAuffrischen(alle = false) {
   if (aktualisiert) return;
   await ausgabenAngleichen();
   if (aktualisiert) return;
-  const faellig = [...sammlung.values()].filter((e) => alle || !(Date.now() - e.geprueft < 20 * 36e5)).map((e) => e.key);
+  const faellig = [...sammlung.values()].filter((e) => alle || !(Date.now() - e.geprueft < (e.preis || e.fremd || eigeneKarte(e) ? 20 : 0.25) * 36e5)).map((e) => e.key);
   if (!faellig.length) return;
   aktualisiert = true; $('#auffrischen').disabled = true;
   if (alle) neuLaden();
@@ -773,14 +773,15 @@ $('#mehr').onclick = () => {
   blattZeigen(`${kopf('Sammlung sichern')}
     <p>Deine Sammlung liegt nur auf diesem Gerät. Eine Sicherung schützt sie, wenn du Browserdaten löschst oder das Handy wechselst.</p>
     <div class="zeile"><button id="m-aus" class="haupt">Sicherung speichern</button><label class="knopf">Sicherung einlesen<input id="m-ein" type="file" accept=".json,application/json" style="position:absolute;width:1px;opacity:0"></label></div>
-    <div class="zeile"><button id="m-csv">Als Tabelle (CSV) ausgeben</button></div>
+    <div class="zeile"><button id="m-csv">Tabelle für Excel (CSV)</button></div>
+    <p class="neben">Diese Tabelle ist nur zum Ansehen. Für TCG PowerTools nimm „Verkaufen“ und dort „Datei für TCG PowerTools“.</p>
     <p class="neben" style="margin-top:14px">Auf dem iPhone: in Safari über „Teilen“ zum Home-Bildschirm hinzufügen. Sonst kann Safari die Sammlung nach sieben Tagen ohne Besuch löschen. Die App auf dem Home-Bildschirm hat einen eigenen Speicher, also am besten gleich dort anfangen oder die Sicherung dort einlesen.</p>`);
   $('#m-aus').onclick = () => weitergeben(`kartensammlung-${heute()}.json`, JSON.stringify({ format: 'kartensammlung', version: 1, karten: [...sammlung.values()], buchungen: [...buchungen.values()] }), 'application/json');
   $('#m-csv').onclick = () => {
     const z = (t) => { t = String(t ?? ''); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
     const n = (x) => (x == null ? '' : x.toFixed(2).replace('.', ','));
     const l = [...sammlung.values()].map((e) => [z(e.name), z(e.setName), z(e.nr), z(e.varianteName), z(SPRACHEN[e.sprache]), z(ZUSTAENDE[e.zustand]), e.menge, n(wertVon(e)), n(wertVon(e) == null ? null : wertVon(e) * e.menge)].join(';'));
-    weitergeben(`kartensammlung-${heute()}.csv`, '\ufeff' + ['Name;Set;Nummer;Ausführung;Sprache;Zustand;Anzahl;Preis in Euro;Summe in Euro', ...l].join('\r\n'), 'text/csv');
+    weitergeben(`kartentabelle-${heute()}.csv`, '\ufeff' + ['Name;Set;Nummer;Ausführung;Sprache;Zustand;Anzahl;Preis in Euro;Summe in Euro', ...l].join('\r\n'), 'text/csv');
   };
   $('#m-ein').onchange = async (ev) => {
     const d = ev.target.files[0]; ev.target.value = ''; if (!d) return;

@@ -27,8 +27,9 @@ try {
   await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
   if (bilder) await s.screenshot({ path: `${bilder}/sammlung.png` });
   // Filter „Kein Preis“, zusammen mit der Suche; mit eigenem Preis verschwindet er wieder
+  await s.waitForSelector('#liste button');
   const zahlKarten = () => s.locator('#liste button').count(), alleKarten = await zahlKarten();
-  assert.equal(await s.textContent('#ohnepreis'), 'Kein Preis (1)'); await s.click('#ohnepreis');
+  await s.waitForSelector('#ohnepreis:not([hidden])'); assert.equal(await s.textContent('#ohnepreis'), 'Kein Preis (1)'); await s.click('#ohnepreis');
   assert.equal(await zahlKarten(), 1); assert.match(await s.textContent('#liste'), /Testkarte/); if (bilder) await s.screenshot({ path: `${bilder}/ohnepreis.png` });
   await s.fill('#filtertext', 'Glurak'); assert.equal(await zahlKarten(), 0); await s.fill('#filtertext', '');
   const eigen = async (w) => { await s.locator('#liste button').filter({ hasText: 'Testkarte' }).click(); await s.fill('#d-eigen', w); await s.press('#d-eigen', 'Tab'); await s.waitForTimeout(500); await s.click('[data-zu]'); };
