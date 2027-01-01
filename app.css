@@ -113,5 +113,6 @@ button:disabled { opacity: .45; cursor: default; }
 .buchungen { list-style: none; padding: 0; margin-top: 6px; }
 .buchungen button { width: 100%; justify-content: space-between; gap: 12px; padding: 8px 0; border: 0; border-top: 1px solid var(--linie); border-radius: 0; background: none; text-align: left; }
 .buchungen span { min-width: 0; overflow-wrap: anywhere; } .buchungen .zahl { flex: none; text-align: right; font-variant-numeric: tabular-nums; } .buchungen small { display: block; color: var(--leise); }
+.pakete .zeile { margin: 0 0 10px; }
 .felder .breit { grid-column: 1 / -1; } .felder input { margin-top: 3px; }
 #meldung { position: fixed; left: 50%; bottom: calc(var(--fuss) + 14px); transform: translateX(-50%); background: var(--nacht); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 5; width: max-content; max-width: 90vw; }

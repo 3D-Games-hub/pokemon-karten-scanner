@@ -1,10 +1,28 @@
 // Einkäufe, Verkäufe und Ausgaben: Rechnen und Ausgeben. Ohne Browser testbar.
 // Buchung: {id, art, datum 'JJJJ-MM-TT', text, menge, betrag, wo, notiz, karte?}; beim Verkauf zusätzlich
 // versand (vom Käufer bezahlt), gebuehr, porto, einkauf (Kosten der verkauften Karten, null = unbekannt).
+// Versand: status (Schlüssel aus VERSAND), dienst, sendung (Nummer), verschickt (Datum).
 // Alle Beträge gelten für die ganze Buchung, nicht je Stück.
 export const ARTEN = { verkauf: 'Verkauf', einkauf: 'Einkauf', ausgabe: 'Ausgabe' };
 // Ab diesen Werten im Kalenderjahr melden Plattformen an das Finanzamt (Plattformen-Steuertransparenzgesetz)
 export const MELDUNG = { verkaeufe: 30, umsatz: 2000 };
+
+export const VERSAND = { offen: 'Noch zu verschicken', unterwegs: 'Verschickt', da: 'Angekommen', ohne: 'Ohne Versand' };
+const VERFOLGEN = {
+  'Deutsche Post': 'https://www.deutschepost.de/de/s/sendungsverfolgung.html?piececode=',
+  DHL: 'https://www.dhl.de/de/privatkunden/dhl-sendungsverfolgung.html?piececode=',
+  DPD: 'https://tracking.dpd.de/status/de_DE/parcel/',
+  GLS: 'https://www.gls-pakete.de/sendungsverfolgung?trackingNumber=',
+  UPS: 'https://www.ups.com/track?trackNums=',
+  Hermes: null,                                       // nur Nummer, kein geprüfter Direktlink
+};
+export const DIENSTE = Object.keys(VERFOLGEN);
+/** Nummern werden oft mit Leerzeichen abgetippt */
+export const nummerGlatt = (t) => String(t ?? '').replace(/\s+/g, '').toUpperCase();
+export const verfolgen = (b) => (b.sendung && Object.hasOwn(VERFOLGEN, b.dienst) && VERFOLGEN[b.dienst] ? VERFOLGEN[b.dienst] + encodeURIComponent(b.sendung) : null);
+/** Verkäufe, die noch verschickt werden müssen oder unterwegs sind, älteste zuerst und über Jahresgrenzen hinweg */
+export const laufend = (l) => l.filter((b) => b.art === 'verkauf' && ['offen', 'unterwegs'].includes(b.status))
+  .sort((a, b) => (a.status === b.status ? a.datum.localeCompare(b.datum) : a.status === 'offen' ? -1 : 1));
 
 const c = (n) => Math.round((n || 0) * 100);          // in Cent rechnen, damit nichts verrundet
 const summe = (l, f) => l.reduce((s, b) => s + c(f(b)), 0) / 100;
@@ -39,7 +57,8 @@ export function einkaufspreis(l, karte) {
 
 /** Nur vollständige Buchungen aus einer Sicherung übernehmen */
 export const gueltig = (b) => typeof b?.id === 'string' && Object.hasOwn(ARTEN, b.art) && /^\d{4}-\d{2}-\d{2}$/.test(b.datum) && typeof b.text === 'string'
-  && Number.isInteger(b.menge) && b.menge > 0 && Number.isFinite(b.betrag) && ['versand', 'gebuehr', 'porto', 'einkauf'].every((k) => b[k] == null || Number.isFinite(b[k]));
+  && Number.isInteger(b.menge) && b.menge > 0 && Number.isFinite(b.betrag) && ['versand', 'gebuehr', 'porto', 'einkauf'].every((k) => b[k] == null || Number.isFinite(b[k]))
+  && (b.status == null || Object.hasOwn(VERSAND, b.status)) && ['dienst', 'sendung', 'verschickt'].every((k) => b[k] == null || typeof b[k] === 'string');
 
 export function buchTabelle(l, j) {
   const z = (t) => { t = String(t ?? ''); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
@@ -47,7 +66,8 @@ export function buchTabelle(l, j) {
   const zeilen = imJahr(l, j).reverse().map((b) => {
     const v = b.art === 'verkauf';
     return [b.datum.split('-').reverse().join('.'), ARTEN[b.art], z(b.text), b.menge, z(b.wo), n(v ? einnahme(b) : null), n(v ? null : b.betrag),
-      n(b.gebuehr), n(b.porto), n(b.einkauf), n(v ? gewinn(b) : null), z(b.notiz)].join(';');
+      n(b.gebuehr), n(b.porto), n(b.einkauf), n(v ? gewinn(b) : null), z(b.notiz),
+      z(VERSAND[b.status]), z(b.dienst), b.sendung ? z(`Nr. ${b.sendung}`) : z(''), b.verschickt ? b.verschickt.split('-').reverse().join('.') : ''].join(';');
   });
-  return '\ufeff' + ['Datum;Art;Bezeichnung;Anzahl;Plattform oder Händler;Einnahme mit Versand;Einkauf oder Ausgabe;Gebühren;Porto;Einkaufspreis der verkauften Karten;Gewinn;Notiz', ...zeilen].join('\r\n');
+  return '\ufeff' + ['Datum;Art;Bezeichnung;Anzahl;Plattform oder Händler;Einnahme mit Versand;Einkauf oder Ausgabe;Gebühren;Porto;Einkaufspreis der verkauften Karten;Gewinn;Notiz;Versand;Versanddienst;Sendungsnummer;Verschickt am', ...zeilen].join('\r\n');
 }

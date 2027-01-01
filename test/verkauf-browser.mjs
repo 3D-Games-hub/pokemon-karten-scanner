@@ -54,9 +54,13 @@ try {
   assert.equal(await s.locator('#liste button').filter({ hasText: 'Glurak' }).count(), 0);
   await s.reload(); await s.click('[data-ziel=finanzen]'); await s.waitForSelector('.buchungen button'); assert.match(await s.textContent('.betrag'), /130,50/);
   if (bilder) await s.screenshot({ path: `${bilder}/finanzen.png`, fullPage: true });
-  console.log(await laden('#b-tab'));
+  // Sendung: offen, dann verschickt mit Nummer und Link, dann angekommen
+  await s.click('[data-sendung]'); await s.fill('#b-sendung', 'rr 123 456 789 de'); if (bilder) await s.screenshot({ path: `${bilder}/sendung.png` });
+  await s.click('#b-form .haupt'); await s.waitForSelector('.pakete a.knopf'); assert.match(await s.getAttribute('.pakete a.knopf', 'href'), /deutschepost.*piececode=RR123456789DE$/);
+  if (bilder) await s.screenshot({ path: `${bilder}/pakete.png` });
+  console.log(await laden('#b-tab')); await s.click('[data-da]'); await s.waitForSelector('.pakete', { state: 'detached' });
   await s.click('[data-ziel=sammlung]'); await s.click('#mehr'); const sich = JSON.parse(await laden('#m-aus')); assert.equal(sich.buchungen.length, 2); await s.click('[data-zu]');
-  await s.click('[data-ziel=finanzen]'); await s.locator('.buchungen button').filter({ hasText: 'Verkauf' }).click(); await s.click('#b-weg'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
+  await s.click('[data-ziel=finanzen]'); await s.locator('.buchungen button').filter({ hasText: 'Verkauf,' }).click(); await s.click('#b-weg'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
   await s.click('[data-ziel=sammlung]'); assert.equal(await s.locator('#liste button').filter({ hasText: 'Glurak' }).count(), 1);
   await s.click('#mehr'); await s.setInputFiles('#m-ein', { name: 's.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(sich)) }); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
   await s.click('[data-ziel=finanzen]'); assert.equal(await s.locator('.buchungen button').count(), 2);
