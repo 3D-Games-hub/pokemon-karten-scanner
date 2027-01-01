@@ -8,13 +8,20 @@ test('Datei für PowerTools: Nummer, Zustand, Sprache, Reverse und Preis', () =>
   const { text, zeilen, ohne } = powertools([e(), e({ variante: 'reverse-masterball', zustand: 'EX', sprache: 'ja', verkauf: 1, preis: { preis: 71.59, produkt: 806491 } }),
     e({ variante: 'holo-1st-edition', nr: '100', en: 'A, "B"', vpreis: 5 }), e({ preis: null }), e({ sprache: 'zh' }), e({ verkauf: 0 })], R, (x) => ({ name: x.en, set: 'Prismatic Evolutions' }));
   assert.deepEqual(text.split('\n'), ['\ufeffcardmarketId,quantity,name,set,cn,condition,language,isFirstEd,isReverseHolo,isSigned,price,comment,finishType,buyPrice',
-    '805448,2,Umbreon,Prismatic Evolutions,059,NM,German,false,false,false,0.34,,Holo,', '806491,1,Umbreon,Prismatic Evolutions,059,EX,Japanese,false,true,false,60.85,,ReverseMasterballHolo,', '805448,2,"A, ""B""",Prismatic Evolutions,100,NM,German,true,false,false,5.00,,Holo,']);
+    '805448,2,Umbreon,Prismatic Evolutions,059,NM,German,false,false,false,0.34,,Regular,', '806491,1,Umbreon,Prismatic Evolutions,059,EX,Japanese,false,true,false,60.85,,ReverseMasterballHolo,', '805448,2,"A, ""B""",Prismatic Evolutions,100,NM,German,true,false,false,5.00,,Regular,']);
   assert.equal(zeilen, 3); assert.equal(ohne.length, 2);
 });
 test('Ohne englischen Namen bleiben die Felder leer', () => assert.match(powertools([e()], R).text, /805448,2,,,059,NM/));
-test('Folien-Arten für finishType', () => assert.deepEqual(
-  ['normal', 'normal-1st-edition', 'holo', 'holo-unlimited', 'holo-cosmos', 'holo-player-rewards-program-cosmos', 'reverse', 'reverse-pokeball', 'reverse-team-rocket', 'reverse-unbekannt', 'metal', '?'].map((variante) => folie({ variante })),
-  ['Regular', 'Regular', 'Holo', 'Holo', 'CosmosHolo', 'CosmosHolo', 'ReverseHolo', 'ReversePokeballHolo', 'ReverseTeamRocketHolo', 'ReverseHolo', '', '']));
+test('Folien-Arten für finishType: nur Werte, die PowerTools annimmt', () => {
+  const soll = {
+    normal: 'Regular', 'normal-1st-edition': 'Regular', 'normal-snowflake': 'Regular', metal: 'Regular', '?': 'Regular',
+    holo: 'Regular', 'holo-unlimited': 'Regular', 'holo-shadowless-1st-edition': 'Regular', 'holo-1st edition': 'Regular', 'holo-tinsel': 'Regular',
+    'holo-cosmos': 'CosmosHolo', 'holo-set-logo-cosmos': 'CosmosHolo', 'holo-set-logo': 'StampedHolo', 'holo-cracked-ice': 'IceCrackedHolo',
+    reverse: 'ReverseHolo', 'reverse-energy': 'ReverseHolo', 'reverse-team-rocket': 'ReverseHolo', 'reverse-loveball': 'ReverseHolo',
+    'reverse-pokeball': 'ReversePokeballHolo', 'reverse-masterball': 'ReverseMasterballHolo', 'reverse-staff': 'ReverseStampedHolo',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(soll).map((variante) => [variante, folie({ variante })])), soll);
+});
 test('Preisvorschlag: Prozent, Abschlag, Mindestpreis, eigener Preis', () => {
   const p = { preis: 10, produkt: 1 };
   assert.equal(vorschlag(e({ preis: p, zustand: 'PL' }), R), 4);
