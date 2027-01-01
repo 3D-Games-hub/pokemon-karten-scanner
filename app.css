@@ -51,6 +51,7 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 
 #sammlung { padding: calc(env(safe-area-inset-top) + 16px) 14px calc(var(--fuss) + 16px); max-width: 1000px; margin: auto; }
 #sammlung header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #summe { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #anzahl, #stand { color: var(--leise); font-size: 14px; }
 #filter { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 8px; }
@@ -86,4 +87,14 @@ dialog::backdrop { background: #08101aa0; }
 .treffer button { width: 100%; justify-content: flex-start; gap: 12px; padding: 6px 0; border: 0; border-radius: 0; border-top: 1px solid var(--linie); text-align: left; }
 .treffer img { width: 40px; aspect-ratio: 63/88; border-radius: 3px; background: var(--grund); }
 .treffer small { display: block; color: var(--leise); }
+button:disabled { opacity: .45; cursor: default; }
+#blatt details { margin-top: 12px; } #blatt summary { min-height: 44px; display: list-item; padding: 10px 0; cursor: pointer; }
+.felder input, .verkauf input { min-height: 44px; width: 100%; min-width: 0; border: 1px solid var(--linie); border-radius: 10px; background: var(--flaeche); padding: 0 10px; font-size: 16px; color: var(--text); }
+.haken { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; font-size: 14px; } .haken input { width: 22px; height: 22px; flex: none; }
+#v-liste h3 { font-size: 15px; margin-top: 18px; }
+.verkauf { list-style: none; padding: 0; }
+.verkauf li { display: grid; grid-template-columns: 1fr 110px; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linie); }
+.verkauf li > div:first-child { grid-column: 1 / -1; } .verkauf li > .menge { max-width: 190px; }
+.verkauf li > div { min-width: 0; overflow-wrap: anywhere; } .verkauf small { display: block; color: var(--leise); } .verkauf small.warn { color: var(--rot); }
+.verkauf input { text-align: right; font-variant-numeric: tabular-nums; }
 #meldung { position: fixed; left: 50%; bottom: calc(var(--fuss) + 14px); transform: translateX(-50%); background: var(--nacht); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 5; width: max-content; max-width: 90vw; }

@@ -1,5 +1,7 @@
 import { euro, karteLaden } from './preise.js';
 import * as speicher from './speicher.js';
+import { stueck } from './verkauf.js';
+import { verkaufZeigen } from './verkaufsblatt.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -62,7 +64,9 @@ async function umstellen(key, aend) {
   const alt = sammlung.get(key); if (!alt) return null;
   const neu = { ...alt, ...aend }; neu.key = speicher.schluessel(neu);
   const da = neu.key !== key && sammlung.get(neu.key);
-  if (da) neu.menge += da.menge;
+  // Ein selbst gesetzter Verkaufspreis gilt nicht für eine andere Ausführung, Sprache oder einen anderen Zustand
+  if (neu.key !== key && alt.variante !== '?') neu.vpreis = da?.vpreis ?? null;
+  if (da) { neu.verkauf = stueck(alt) + stueck(da); neu.menge += da.menge; }
   await speicher.umbenennen(key, neu);
   sammlung.delete(key); sammlung.set(neu.key, neu);
   return neu;
@@ -138,7 +142,7 @@ function fundZeigen(e, warten, liste) {
     // nur das eben gescannte Exemplar umstellen, nicht schon vorhandene
     const v = liste.find((a) => a.id === ev.target.value), e0 = sammlung.get(aktuell);
     await mengeAendern(aktuell, -1);
-    const n = { ...e0, variante: v.id, varianteName: v.name, preis: v.preis, geprueft: Date.now() };
+    const n = { ...e0, variante: v.id, varianteName: v.name, preis: v.preis, geprueft: Date.now(), verkauf: 0, vpreis: null };
     n.key = speicher.schluessel(n);
     const g = await ablegen(n); aktuell = g.key; fundZeigen(g, null, liste);
   };
@@ -379,6 +383,11 @@ $('#mehr').onclick = () => {
     } catch { melden('Das ist keine Sicherung aus dieser App'); }
   };
 };
+
+$('#verkaufen').onclick = () => verkaufZeigen({
+  esc, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, heute, sprachen: SPRACHEN, zustaende: ZUSTAENDE, sammlung: () => sammlung,
+  aendern: async (key, f) => { const neu = { ...sammlung.get(key), ...f }; sammlung.set(key, neu); await speicher.sichern(neu); },
+});
 
 /* ---------- Sammlungsansicht ---------- */
 function sammlungZeigen() {
