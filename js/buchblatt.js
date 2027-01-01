@@ -1,7 +1,7 @@
 // Ansicht „Finanzen“ und Formular für Einkauf, Verkauf und Ausgabe.
 import { euro } from './preise.js';
 import { stueck, zahl } from './verkauf.js';
-import { ARTEN, DIENSTE, MELDUNG, VERSAND, buchTabelle, einkaufspreis, einnahme, gewinn, imJahr, jahre, laufend, nummerGlatt, uebersicht, verfolgen } from './buch.js';
+import { ARTEN, DIENSTE, MELDUNG, VERSAND, buchTabelle, einkaufspreis, einnahme, gewinn, imJahr, jahre, laufend, nachziehen, nummerGlatt, uebersicht, verfolgen, zurKarte } from './buch.js';
 
 /** u: Werkzeuge der App; u.buchungen() liefert die Map aller Buchungen */
 export function buchAnlegen(u) {
@@ -24,7 +24,7 @@ export function buchAnlegen(u) {
       <p class="neben">Für Einkäufe ausgegeben: ${euro(s.einkaeufe)}. Sie mindern den Gewinn hier erst, wenn die Karte verkauft ist.${s.ohneEinkauf ? ` <span class="warn">Bei ${s.ohneEinkauf} ${s.ohneEinkauf === 1 ? 'Verkauf' : 'Verkäufen'} fehlt der Einkaufspreis, der Gewinn ist also zu hoch.</span>` : ''}</p>
       ${s.orte.length ? `<h3>Meldung ans Finanzamt</h3><table class="werte">${s.orte.map((o) => `<tr><td>${esc(o.wo)}</td><td${o.meldung ? ' class="warn"' : ''}>${o.verkaeufe} von ${MELDUNG.verkaeufe} Verkäufen<br>${euro(o.umsatz)} von ${euro(MELDUNG.umsatz)}</td></tr>`).join('')}</table>
       <p class="neben">Plattformen melden dich, sobald eine der beiden Grenzen im Jahr erreicht ist. Das sagt nicht, ob du Steuern zahlst oder ein Gewerbe brauchst. Trag jede Bestellung einzeln ein, damit die Zahl stimmt.</p>` : ''}
-      <h3>Einträge</h3><ul class="buchungen">${imJahr(l, jahr).map((b) => `<li><button data-id="${esc(b.id)}"><span><b>${esc(b.text)}</b><small>${esc([schoen(b.datum), ARTEN[b.art], b.wo, b.menge > 1 && `${b.menge} Stück`].filter(Boolean).join(', '))}</small></span><span class="zahl">${b.art === 'verkauf' ? `${euro(einnahme(b))}<small>Gewinn ${b.einkauf == null ? 'offen' : euro(gewinn(b))}</small>` : euro(-b.betrag)}</span></button></li>`).join('') || '<li class="neben">Noch nichts eingetragen. Bei einer Karte aus deiner Sammlung geht es am schnellsten über ihre Details.</li>'}</ul>
+      <h3>Einträge</h3><p class="neben">Tippe auf einen Eintrag, um Preis, Gebühren, Porto oder Einkaufspreis zu ändern.</p><ul class="buchungen">${imJahr(l, jahr).map((b) => `<li><button data-id="${esc(b.id)}"><span><b>${esc(b.text)}</b><small>${esc([schoen(b.datum), ARTEN[b.art], b.wo, b.menge > 1 && `${b.menge} Stück`].filter(Boolean).join(', '))}</small></span><span class="zahl">${b.art === 'verkauf' ? `${euro(einnahme(b))}<small>Gewinn ${b.einkauf == null ? 'offen' : euro(gewinn(b))}</small>` : euro(-b.betrag)}</span></button></li>`).join('') || '<li class="neben">Noch nichts eingetragen. Bei einer Karte aus deiner Sammlung geht es am schnellsten über ihre Details.</li>'}</ul>
       <div class="zeile"><button id="b-tab"${imJahr(l, jahr).length ? '' : ' disabled'}>${esc(jahr)} als Tabelle (CSV) ausgeben</button></div>
       <p class="neben">Die Einträge liegen nur auf diesem Gerät und sind in der Sicherung unter „Sammlung → Sichern“ enthalten. Rechnungen und Belege hebst du bitte selbst auf.</p>`;
     $('#b-jahr').onchange = (e) => { jahr = e.target.value; zeigen(); };
@@ -38,6 +38,18 @@ export function buchAnlegen(u) {
     const b = ev.target.closest('[data-neu],[data-id]'); if (!b) return;
     if (b.dataset.neu) formular({ art: b.dataset.neu }); else formular(u.buchungen().get(b.dataset.id));
   };
+
+  /** Buchungen zu einer Karte für deren Details */
+  const liste = (id) => {
+    const l = zurKarte(alle(), id);
+    return l.length ? `<h3>Kosten und Verkäufe</h3><ul class="buchungen">${l.map((b) => `<li><button data-buchung="${esc(b.id)}"><span>${ARTEN[b.art]}<small>${esc([schoen(b.datum), b.wo, b.menge > 1 && `${b.menge} Stück`].filter(Boolean).join(', '))}</small></span><span class="zahl">${b.art === 'verkauf' ? euro(einnahme(b)) : euro(-b.betrag)}<small>Ändern</small></span></button></li>`).join('')}</ul>` : '';
+  };
+  /** Nach Änderungen an einem Einkauf die Verkäufe derselben Karte neu rechnen; liefert einen Zusatz für die Meldung */
+  async function anpassen(vorher, karte) {
+    let n = 0;
+    if (karte) for (const v of nachziehen(vorher, alle(), karte)) { await u.buchen(v); n++; }
+    return n ? `, Gewinn bei ${n} ${n === 1 ? 'Verkauf' : 'Verkäufen'} neu berechnet` : '';
+  }
 
   /** b: vorhandene Buchung oder {art}; e: Eintrag der Sammlung, um den es geht */
   function formular(b, e, sendung) {
@@ -90,24 +102,28 @@ export function buchAnlegen(u) {
       if (raus) f.entnommen = { eintrag: { ...e, verkauf: 0, vpreis: null }, menge: n };
       laeuft = true;
       try {
+        const vorher = alle();
         await u.buchen(f);
+        const zusatz = v ? '' : await anpassen(vorher, karte);
         if (raus) {
           const rest = Math.max(0, stueck(e) - n);
           if (await u.mengeAendern(e.key, -n)) await u.aendern(e.key, { verkauf: rest });
         }
         if (v && f.sendung) u.merken('b-dienst', f.dienst);
         u.merken('b-wo-' + b.art, f.wo); jahr = f.datum.slice(0, 4);
-        u.schliessen(); u.melden(`${ARTEN[b.art]} gespeichert`);
+        u.schliessen(); u.melden(`${ARTEN[b.art]} gespeichert${zusatz}`);
       } catch (x) { laeuft = false; u.melden('Speichern fehlgeschlagen: ' + x.message); }
     };
     if (!neu) $('#b-weg').onclick = async () => {
       if (laeuft) return; laeuft = true;
       try {
+        const vorher = alle();
         await u.loeschen(b.id);
+        const zusatz = v ? '' : await anpassen(vorher, karte);
         if (b.entnommen) await u.ablegen(b.entnommen.eintrag, b.entnommen.menge);
-        u.schliessen(); u.melden(b.entnommen ? 'Gelöscht, Karte ist wieder in der Sammlung' : 'Eintrag gelöscht');
+        u.schliessen(); u.melden(b.entnommen ? 'Gelöscht, Karte ist wieder in der Sammlung' : `Eintrag gelöscht${zusatz}`);
       } catch (x) { laeuft = false; u.melden('Löschen fehlgeschlagen: ' + x.message); }
     };
   }
-  return { zeigen, formular };
+  return { zeigen, formular, liste, oeffnen: (id) => formular(u.buchungen().get(id)) };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buchTabelle, einkaufspreis, gueltig, jahre, laufend, nummerGlatt, uebersicht, verfolgen } from '../js/buch.js';
+import { buchTabelle, einkaufspreis, gueltig, jahre, laufend, nachziehen, nummerGlatt, uebersicht, verfolgen } from '../js/buch.js';
 const karte = { id: 'a', variante: 'holo' };
 const v = (a = {}) => ({ id: 'v', art: 'verkauf', datum: '2027-02-01', text: 'Glurak', menge: 1, betrag: 20.1, versand: 1.6, gebuehr: 1.01, porto: 1.1, einkauf: 10, wo: 'Cardmarket', karte, ...a });
 const k = (a = {}) => ({ id: 'k', art: 'einkauf', datum: '2027-01-05', text: 'Glurak', menge: 2, betrag: 15, wo: 'Flohmarkt', karte, ...a });
@@ -30,4 +30,11 @@ test('Sendungen: offene zuerst, dann unterwegs, auch aus dem Vorjahr', () => {
   assert.match(verfolgen({ dienst: 'DHL', sendung: 'A&B' }), /^https:\/\/www\.dhl\.de\/.*piececode=A%26B$/);
   assert.deepEqual([{ dienst: 'Hermes', sendung: '1' }, { dienst: 'toString', sendung: '1' }, { dienst: 'DHL' }].map(verfolgen), [null, null, null]);
   assert.deepEqual([v({ status: 'offen' }), v({ status: 'x' }), v({ sendung: 5 })].map(gueltig), [true, false, false]);
+});
+test('Geänderter Einkauf zieht Verkäufe nach, außer von Hand gesetzte und frühere', () => {
+  const l = [v({ id: 1, einkauf: 7.5 }), v({ id: 2, einkauf: 9 }), v({ id: 3, einkauf: null }), v({ id: 4, einkauf: null, datum: '2027-01-01' }), v({ id: 5, einkauf: 15, menge: 2 }), v({ id: 6, einkauf: 7.5, karte: { id: 'b', variante: 'holo' } })];
+  const z = (a, b) => nachziehen([...l, ...a], [...l, ...b], karte).map((x) => [x.id, x.einkauf]);
+  assert.deepEqual(z([k()], [k({ betrag: 20 })]), [[1, 10], [5, 20]]);
+  assert.deepEqual(z([], [k({ betrag: 8 })]), [[3, 4]]);
+  assert.deepEqual(z([k()], []), [[1, null], [5, null]]);
 });

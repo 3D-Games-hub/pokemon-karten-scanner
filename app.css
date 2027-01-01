@@ -117,7 +117,7 @@ button:disabled { opacity: .45; cursor: default; }
 .verkauf li > div:first-child { grid-column: 1 / -1; } .verkauf li > .menge { max-width: 190px; }
 .verkauf li > div { min-width: 0; overflow-wrap: anywhere; } .verkauf small { display: block; color: var(--leise); } .verkauf small.warn { color: var(--rot); }
 .verkauf input { text-align: right; font-variant-numeric: tabular-nums; }
-#finanzen header select { width: auto; } #finanzen h3 { font-size: 15px; margin-top: 22px; }
+#finanzen header select { width: auto; } #finanzen h3, #blattinhalt h3 { font-size: 15px; margin-top: 22px; }
 #finanzen [data-neu] { padding: 0 4px; white-space: nowrap; }
 #finanzen .betrag { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #finanzen .werte + .neben { margin-top: 8px; }
