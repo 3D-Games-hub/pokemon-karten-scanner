@@ -10,8 +10,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Karten">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/192.png">
-<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/dex-192.png">
+<link rel="apple-touch-icon" href="icons/dex-180.png">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -19,6 +19,12 @@
   <div id="sucher">
     <video id="video" playsinline muted autoplay></video>
     <div id="rahmen"><i></i><i></i><i></i><i></i></div>
+    <select id="modus" aria-label="Sprache der Karten">
+      <option value="auto">Sprache automatisch</option>
+      <option value="west">Deutsch, Englisch und andere</option>
+      <option value="ja">Japanisch</option>
+      <option value="zh">Chinesisch</option>
+    </select>
     <p id="hinweis" role="status">Lade Kartendaten …</p>
     <button id="start" class="haupt" hidden>Kamera starten</button>
     <div id="werkzeuge">

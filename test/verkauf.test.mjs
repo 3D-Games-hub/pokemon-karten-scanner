@@ -12,6 +12,7 @@ test('Datei für PowerTools: Nummer, Zustand, Sprache, Reverse und Preis', () =>
   assert.equal(zeilen, 3); assert.equal(ohne.length, 2);
 });
 test('Ohne englischen Namen bleibt das Feld leer', () => assert.match(powertools([e({ en: '' })], R).text, /805448,2,,NM/));
+test('Asiatische Karten: „en“ enthält dort keinen englischen Namen', () => assert.match(powertools([e({ asien: true, sprache: 'ja', en: '月亮伊布' })], R).text, /805448,2,,NM,Japanese/));
 test('Preisvorschlag: Prozent, Abschlag, Mindestpreis, eigener Preis', () => {
   const p = { preis: 10, produkt: 1 };
   assert.equal(vorschlag(e({ preis: p, zustand: 'PL' }), R), 4);

@@ -18,7 +18,7 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 .ansicht { padding-bottom: var(--fuss); }
 
 #scannen { height: 100dvh; display: flex; flex-direction: column; background: var(--nacht); }
-#sucher { position: relative; flex: 1; min-height: 0; overflow: hidden; color: #fff; }
+#sucher { position: relative; padding-top: env(safe-area-inset-top); flex: 1; min-height: 0; overflow: hidden; color: #fff; }
 #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #rahmen { position: absolute; border-radius: 4.5% / 3.2%; box-shadow: 0 0 0 200vmax #101c2b8c; transition: box-shadow .2s; }
 #rahmen i { position: absolute; width: 26px; height: 26px; border: 4px solid #fff; }
@@ -28,14 +28,16 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 #rahmen i:nth-child(4) { right: -4px; bottom: -4px; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; }
 #rahmen.treffer i { border-color: var(--gelb); }
 #rahmen.treffer { box-shadow: 0 0 0 200vmax #101c2b8c, inset 0 0 0 4px var(--gelb); }
-#hinweis { position: absolute; top: calc(env(safe-area-inset-top) + 8px); left: 12px; right: 12px; text-align: center; text-shadow: 0 1px 4px #000; }
+#modus { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); width: auto; max-width: 90%; background: #101c2bcc; color: #fff; border-color: #ffffff40; }
+#modus option { color: #13202f; background: #fff; }
+#hinweis { position: absolute; top: calc(env(safe-area-inset-top) + 54px); left: 12px; right: 12px; text-align: center; text-shadow: 0 1px 4px #000; }
 #start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 #werkzeuge { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; }
 #werkzeuge button, #werkzeuge .knopf { background: #101c2bcc; color: #fff; border-color: #ffffff40; }
 #werkzeuge [aria-pressed=true] { background: var(--gelb); color: var(--aufgelb); }
 #foto { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
-#ergebnis { background: var(--flaeche); border-radius: 16px 16px 0 0; padding: 12px 14px; height: 238px; overflow-y: auto; flex: none; }
+#ergebnis { background: var(--flaeche); border-radius: 16px 16px 0 0; padding: 12px 14px; height: 244px; overflow-y: auto; flex: none; }
 #ergebnis .leer { color: var(--leise); padding: 72px 12px; text-align: center; }
 .fund { display: flex; gap: 12px; align-items: flex-start; }
 .fund img { width: 74px; aspect-ratio: 63/88; border-radius: 5px; background: var(--grund); }
@@ -45,9 +47,16 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 .preis { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .zeile { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
 .zeile > button { flex: 1; }
+.zeile > button { padding: 0 6px; flex: 1 1 auto; white-space: nowrap; font-size: 15px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; margin-top: 8px; }
+.chips button { flex: 0 0 auto; flex-direction: column; line-height: 1.2; font-size: 14px; padding: 4px 12px; }
+.chips [aria-pressed=true] { background: var(--gelb); color: var(--aufgelb); border-color: transparent; }
+.eigen { display: block; margin-top: 12px; }
+.eigen input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 12px; font-size: 16px; color: var(--text); background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; }
 .wahl { display: flex; gap: 8px; overflow-x: auto; margin-top: 8px; padding-bottom: 4px; }
 .wahl button { flex: 0 0 auto; flex-direction: column; width: 84px; padding: 5px; font-size: 12px; line-height: 1.2; }
-.wahl img { width: 72px; aspect-ratio: 63/88; border-radius: 4px; margin-bottom: 4px; background: var(--grund); }
+.wahl .neben { font-size: 12px; }
+.wahl img { width: 62px; aspect-ratio: 63/88; border-radius: 4px; margin-bottom: 4px; background: var(--grund); }
 
 #sammlung, #finanzen { padding: calc(env(safe-area-inset-top) + 16px) 14px calc(var(--fuss) + 16px); max-width: 1000px; margin: auto; }
 #sammlung header, #finanzen header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

@@ -50,7 +50,7 @@ export function powertools(l, r) {
   const alle = nachSets(l).flatMap(([, k]) => k), geht = (e) => e.preis?.produkt && SPRACHE[e.sprache];
   const z = (t) => (/[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t);
   const zeilen = alle.filter(geht).map((e) => [
-    e.preis.produkt, stueck(e), z(e.en || ''),          // die Nummer entscheidet; deutsche Namen kennt PowerTools nicht
+    e.preis.produkt, stueck(e), z((!e.asien && e.en) || ''),   // die Nummer entscheidet; nur englische Namen kennt PowerTools
     e.zustand, SPRACHE[e.sprache], erste(e) ? 'true' : '', teile(e)[0] === 'reverse' ? 'true' : '', '',
     verkaufspreis(e, r)?.toFixed(2) ?? '', '',          // comment wäre für Käufer sichtbar
   ].join(','));

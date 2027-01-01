@@ -15,5 +15,8 @@ test('1. Edition und Unlimited mit gemeinsamem Preis sind markiert', () => {
   assert.equal(l[0].id, 'holo'); assert.ok(l.every((v) => v.preis.gemischt && v.preis.preis === 427));
 });
 test('Eigenes Folienprodukt ohne Hauptpreis nimmt den Folienpreis', () => assert.deepEqual(preise({ variants_detailed: [{ type: 'reverse', foil: 'masterball', pricing: cm(4, 0, 1.81) }] }), [['reverse-masterball', 1.81]]));
+test('Reverse ohne eigene Angabe nutzt den Folienpreis der Normalkarte, der Meisterball nicht', () => assert.deepEqual(preise({ variants_detailed: [
+  { type: 'normal', pricing: cm(6, 0.05, 1.32) }, { type: 'reverse', foil: 'masterball' }, { type: 'reverse' },
+] }), [['normal', 0.05], ['reverse', 1.32], ['reverse-masterball', null]]));
 test('Ohne Einzelangaben gelten die einfachen Ausführungen', () => assert.deepEqual(preise({ variants: { normal: false, holo: true, reverse: true }, pricing: cm(5, 3, 2) }), [['holo', 3], ['reverse', 2]]));
 test('Karte ohne Cardmarket-Daten', () => assert.deepEqual(preise({ variants: { normal: true } }), [['normal', null]]));
