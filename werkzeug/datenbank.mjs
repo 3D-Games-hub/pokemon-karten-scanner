@@ -107,15 +107,39 @@ try {
   if (a.version === VERSION && v.length === a.quellen.length * DIM) a.quellen.forEach((b, i) => alt.set(b, v.slice(i * DIM, (i + 1) * DIM)));
 } catch { /* erster Lauf */ }
 
-const wunsch = [...[...west.values()].map((k) => [k, [k.bild_en, k.bild_de].filter(Boolean)]), ...[...asien.values()].map((k) => [k, [k.bild].filter(Boolean)])].filter((e) => e[1].length);
+// Zu etlichen Karten liegt ein Bild auf dem Bildserver, das die Kartenliste nicht nennt:
+// Trainer-Galerien beim Hauptset, Trainer-Kits, viele japanische Karten. Adresse nachbauen.
+const serien = new Map();
+await Promise.all([['ja', 1], ['zh-tw', 1], ['en', 0], ['de', 0]].map(async ([l, ost]) => {
+  for (const r of await holen(`${API}/${l}/series`) ?? []) for (const s of (await holen(`${API}/${l}/series/${r.id}`))?.sets ?? []) {
+    const n = `${ost}|${s.id}`; serien.set(n, new Set([...(serien.get(n) ?? []), r.id]));
+  }
+}));
+for (const [alle, ost, sprachen] of [[west, 0, ['en', 'de', 'fr', 'es', 'it']], [asien, 1, ['ja', 'zh-tw']]]) for (const k of alle.values()) {
+  if (k.bild_en || k.bild_de || k.bild) continue;
+  k.rate = [];
+  for (const set of new Set([k.set, k.set.replace(/(?<=\d)(tg|gg|sv)$/, '')])) for (const r of serien.get(`${ost}|${set}`) ?? []) for (const l of sprachen) k.rate.push(`${l}/${r}/${set}/${k.nr}`);
+}
+// Merkmale für Karten ganz ohne Bild, aus Fotos echter Karten berechnet (werkzeug/eigene.mjs)
+const eigene = JSON.parse(await readFile(new URL('eigene.json', import.meta.url), 'utf8').catch(() => '{}'));
+
+const wunsch = [...[...west.values()].map((k) => [k, [k.bild_en, k.bild_de, ...(k.rate ?? [])].filter(Boolean)]), ...[...asien.values()].map((k) => [k, [k.bild, ...(k.rate ?? [])].filter(Boolean)])].filter((e) => e[1].length);
 const vektoren = new Map();                 // Bildadresse -> Vektor
 let naechste = 0, neu = 0, fehlt = 0;
 const fehler = [];
+let erraten = 0;
+/** Bei nachgebauten Adressen das Bild zum Anzeigen festlegen, möglichst auf Deutsch */
+async function anzeigebild(k) {
+  if (!k.rate?.includes(k.quelle)) return;
+  erraten++; k.bild = k.bild_en = k.quelle;
+  const de = k.quelle.replace(/^en\//, 'de/');
+  if (de !== k.quelle && await fetch(`${BILD}${de}/low.webp`, { method: 'HEAD', signal: AbortSignal.timeout(20000) }).then((a) => a.ok, () => false)) k.bild_de = de;
+}
 async function arbeiter() {
   while (naechste < wunsch.length) {
     const [k, adressen] = wunsch[naechste++];
     k.quelle = adressen.find((a) => alt.has(a));
-    if (k.quelle) { vektoren.set(k.quelle, alt.get(k.quelle)); continue; }
+    if (k.quelle) { vektoren.set(k.quelle, alt.get(k.quelle)); await anzeigebild(k); continue; }
     for (const a of adressen) {
       try {
         let roh = null;
@@ -129,19 +153,24 @@ async function arbeiter() {
         break;
       } catch (e) { fehler.push(`${k.id}: ${e.message}`); }
     }
-    if (!k.quelle) fehlt++;
+    if (k.quelle) await anzeigebild(k); else if (!k.rate) fehlt++;
   }
 }
-await Promise.all(Array.from({ length: 12 }, arbeiter));
+await Promise.all(Array.from({ length: 24 }, arbeiter));
 if (vektoren.size < alt.size * 0.95) throw new Error(`Nur ${vektoren.size} statt ${alt.size} Bilder, Abbruch.`);
 
+for (const [id, b] of Object.entries(eigene)) {
+  const k = west.get(id) ?? asien.get(id);
+  if (!k || k.quelle) continue;             // inzwischen gibt es ein richtiges Bild
+  k.quelle = `eigen/${id}`; vektoren.set(k.quelle, new Int8Array(Buffer.from(b, 'base64')));
+}
 const quellen = [...vektoren.keys()], stelle = new Map(quellen.map((q, i) => [q, i]));
 const bin = new Int8Array(quellen.length * DIM);
 quellen.forEach((q, i) => bin.set(vektoren.get(q), i * DIM));
 const benutzt = (alle, l) => Object.fromEntries(Object.entries(alle).filter(([id]) => l.has(id)));
 const westRaus = [...west.values()].map((k) => {
   const v = k.quelle ? [] : (k.vorbild ?? []).map((id) => west.get(id)).filter((x) => x?.quelle);
-  const bild = k.quelle ? k.bild_de ?? k.bild_en : v[0] ? v[0].bild_de ?? v[0].bild_en : '';
+  const bild = k.quelle ? k.bild_de ?? k.bild_en ?? '' : v[0] ? v[0].bild_de ?? v[0].bild_en : '';
   // id, set, nummer, name, anderer Name, Bild, Merkmale, aufgedruckte Nummer, Bild vom Original geliehen
   return [k.id, k.set, k.nr, k.de ?? k.en, k.en && k.de && k.en !== k.de ? k.en : 0, bild, k.quelle ? [stelle.get(k.quelle)] : v.map((x) => stelle.get(x.quelle)), ...(v.length ? [k.gedruckt ?? 0, 1] : [])];
 });
@@ -149,15 +178,17 @@ const asienRaus = [...asien.values()].map((k) => {
   const w = k.west.map((id) => west.get(id)).filter((x) => x?.quelle);
   const name = w[0] ? w[0].de ?? w[0].en : k.dex?.length === 1 ? deutsch.get(k.dex[0])?.n : undefined;
   // id, set, nummer, lesbarer Name, japanisch, Bild, Merkmale, chinesisch
-  return [k.id, k.set, k.nr, name ?? k.ja ?? k.zh, k.ja ?? 0, k.quelle ? k.bild : w[0] ? w[0].bild_en ?? w[0].bild_de : '', k.quelle ? [stelle.get(k.quelle)] : w.map((x) => stelle.get(x.quelle)), k.zh ?? 0];
+  return [k.id, k.set, k.nr, name ?? k.ja ?? k.zh, k.ja ?? 0, k.quelle ? k.bild ?? '' : w[0] ? w[0].bild_en ?? w[0].bild_de : '', k.quelle ? [stelle.get(k.quelle)] : w.map((x) => stelle.get(x.quelle)), k.zh ?? 0];
 });
 await mkdir(ziel, { recursive: true });
 await writeFile(new URL('merkmale.bin', ziel), bin);
 await writeFile(new URL('karten.json', ziel), JSON.stringify({
   version: VERSION, stand: createHash('sha256').update(bin).digest('hex').slice(0, 12), quellen,
   sets: benutzt(sets, new Set(westRaus.map((k) => k[1]))), setsAsien: benutzt(setsAsien, new Set(asienRaus.map((k) => k[1]))),
+  // Sets auf vereinfachtem Chinesisch: TCGdex kennt nur die Namen, nicht die Karten
+  setsCn: Object.fromEntries((setsCn ?? []).filter((s) => /c$/i.test(s.id)).map((s) => [s.id, s.name])),
   karten: westRaus, asien: asienRaus,
 }));
 const mit = (l) => `${l.length}, davon erkennbar ${l.filter((k) => k[6].length).length}`;
-console.log(`Westlich ${mit(westRaus)}. Asiatisch ${mit(asienRaus)}. ${neu} neue Bilder, ${fehlt} ohne Datei, ${fehler.length} Fehler`);
+console.log(`Westlich ${mit(westRaus)}. Asiatisch ${mit(asienRaus)}. ${neu} neue Bilder, ${erraten} über nachgebaute Adressen, ${fehlt} ohne Datei, ${fehler.length} Fehler`);
 fehler.slice(0, 10).forEach((f) => console.log('  ' + f));

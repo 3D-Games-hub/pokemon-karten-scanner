@@ -63,10 +63,20 @@ try {
   await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; e.preis.preis = 99; o.put(e).onsuccess = ja; }; }; }));
   await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); assert.match(await wert(), /^99,00/); console.log('echt', echt);
   await s.click('#auffrischen'); await s.waitForFunction(() => /Preise aktualisiert: [-−]/.test(document.body.textContent));
-  assert.equal(await wert(), echt); assert.ok(await s.isEnabled('#auffrischen')); await foto('auffrischen');
+  const frisch = await wert(); assert.match(frisch, /^0,/); assert.ok(await s.isEnabled('#auffrischen')); await foto('auffrischen');
   await s.route('**/api.tcgdex.net/**', (r) => r.abort()); await s.click('#auffrischen');
   await s.waitForFunction(() => /1 von 1 Preisen nicht erreichbar/.test(document.body.textContent));
-  assert.equal(await wert(), echt); assert.ok(await s.isEnabled('#auffrischen')); await s.unroute('**/api.tcgdex.net/**'); console.log('Auffrischen', echt);
+  assert.equal(await wert(), frisch); assert.ok(await s.isEnabled('#auffrischen')); await s.unroute('**/api.tcgdex.net/**'); console.log('Auffrischen', echt);
+
+  // Vereinfachtes Chinesisch: Set und Nummer von Hand, kein fremder Preis, Rückweg stellt die Ausgabe wieder her
+  await s.click('[data-ziel=scannen]'); await holen('Grusha 253', '253/193');
+  const west = await ort(), westPreis = await preis();
+  await s.selectOption('#f-spr', 'zh'); await s.waitForSelector('#cn, #blatt .treffer button'); if (!await s.locator('#cn').count()) await s.click('#blatt [data-i=cn]');
+  await s.selectOption('#cn-set', 'CSV3C'); await s.fill('#cn-nr', '148/130'); await foto('cn'); await s.click('#cn .haupt');
+  await s.waitForFunction(() => /^CSV3C.*148\/130/.test(document.querySelector('#ergebnis .fund .neben')?.textContent)); await s.waitForSelector('#f-spr:not([disabled])');
+  assert.equal(await preis(), 'kein Preis'); assert.equal(await s.inputValue('#f-spr'), 'zh'); await foto('cn-fertig');
+  await s.selectOption('#f-spr', 'de'); await s.waitForFunction((w) => document.querySelector('#ergebnis .fund .neben').textContent === w, west); assert.equal(await preis(), westPreis); console.log('Chinesisch ok', west, westPreis);
+  await s.click('#f-weg');
 
   // Stopp beendet die Kamera und führt zur Sammlung
   await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])'); await foto('stopp'); await s.click('#stopp');

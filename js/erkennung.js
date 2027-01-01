@@ -277,30 +277,38 @@ export function finden(bild, db, maske = null) {
       lagen.push(...kanten(bild, { x: nx ? (w - b) * i / nx : 0, y: ny ? (h - hh) * j / ny : 0, b, h: hh }, true));
   }
   lagen.sort((a, b) => b.s - a.s);
-  const wahl = [];
-  for (const { q } of lagen) {
-    if (wahl.every((o) => o.reduce((s, v, k) => s + Math.abs(v - q[k]), 0) > 0.12 * (q[2] - q[0]))) wahl.push(q);
-    if (wahl.length === 110) break;
-  }
-  let sieger = rechteck((w - voll) / 2, (h - voll * 88 / 63) / 2, voll, voll * 88 / 63);
-  const f = new Float32Array(DIM), treffer = [];
-  for (const q of wahl) {
-    merkmale(bild, q, f);
-    let best = { s: -1 };
-    for (let i = 0; i < db.n; i++) {
-      if (maske && !maske[i]) continue;
-      const s = aehnlich(db, i, f);
-      if (s > best.s) best = { s, i, q };
+  const wahl = [], f = new Float32Array(DIM);
+  let sieger = rechteck((w - voll) / 2, (h - voll * 88 / 63) / 2, voll, voll * 88 / 63), best = -1;
+  // Dunkle Karten auf dunklen Albumseiten haben schwache Kanten: erst die deutlichsten
+  // Vierecke prüfen und nur ohne guten Fund rund um die Bildmitte gründlicher suchen
+  for (const gruendlich of [false, true]) {
+    const treffer = [], von = wahl.length, grenze = von + (gruendlich ? 260 : 110);
+    const probe = !gruendlich ? lagen.map((l) => l.q) : [0.6, 0.72, 0.5, 0.41].flatMap((g) => [[0, 0], [0, 0.1], [0, -0.1], [0.08, 0], [-0.08, 0]].flatMap(([dx, dy]) => {
+      const b = voll * g, hh = b * 88 / 63;
+      return kanten(bild, { x: (w - b) / 2 + dx * w, y: (h - hh) / 2 + dy * h, b, h: hh });
+    }));
+    for (const q of probe) {
+      if (wahl.length >= grenze) break;
+      if (wahl.every((o) => o.reduce((s, v, k) => s + Math.abs(v - q[k]), 0) > 0.12 * (q[2] - q[0]))) wahl.push(q);
     }
-    treffer.push(best);
-  }
-  // Erst das Einpassen zeigt, welche Stelle wirklich eine Karte ist
-  let best = -1;
-  for (const t of treffer.sort((a, b) => b.s - a.s).slice(0, 12)) {
-    const e = einpassen(bild, db, t.i, t.q, t.s, t.q[2] - t.q[0], 0.012);
-    const [x0, y0, x1, y1, x2, y2, x3, y3] = e.q;
-    const form = (Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x3, y2 - y3)) / (Math.hypot(x3 - x0, y3 - y0) + Math.hypot(x2 - x1, y2 - y1));
-    if (Math.abs(Math.log(form / 0.716)) < 0.08 && e.s > best) { best = e.s; sieger = e.q; }
+    for (const q of wahl.slice(von)) {
+      merkmale(bild, q, f);
+      let b = { s: -1 };
+      for (let i = 0; i < db.n; i++) {
+        if (maske && !maske[i]) continue;
+        const s = aehnlich(db, i, f);
+        if (s > b.s) b = { s, i, q };
+      }
+      treffer.push(b);
+    }
+    // Erst das Einpassen zeigt, welche Stelle wirklich eine Karte ist
+    for (const t of treffer.sort((a, b) => b.s - a.s).slice(0, 12)) {
+      const e = einpassen(bild, db, t.i, t.q, t.s, t.q[2] - t.q[0], 0.012);
+      const [x0, y0, x1, y1, x2, y2, x3, y3] = e.q;
+      const form = (Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x3, y2 - y3)) / (Math.hypot(x3 - x0, y3 - y0) + Math.hypot(x2 - x1, y2 - y1));
+      if (Math.abs(Math.log(form / 0.716)) < 0.08 && e.s > best) { best = e.s; sieger = e.q; }
+    }
+    if (best >= 0.62) break;
   }
   const b = (sieger[2] - sieger[0] + sieger[4] - sieger[6]) / 2, hh = (sieger[7] - sieger[1] + sieger[5] - sieger[3]) / 2;
   return { x: (sieger[0] + sieger[2] + sieger[4] + sieger[6]) / 4 - b / 2, y: (sieger[1] + sieger[3] + sieger[5] + sieger[7]) / 4 - hh / 2, b, h: hh };
@@ -351,6 +359,54 @@ export function feinvergleich(bild, q, vorlagen) {
     }
     return summe / (gewicht || 1);
   });
+}
+
+const SB = 128, SH = 22, SPIEL = 6, SPALTEN = 4;
+function streifen(bild, q, [u0, u1, v0, v1], ex) {
+  const { data, width: w, height: h } = bild, m = homographie(q), b = SB + 2 * ex, hh = SH + 2 * ex, g = new Float32Array(b * hh), aus = new Float32Array(b * hh);
+  for (let y = 0; y < hh; y++) for (let x = 0; x < b; x++) {
+    let l = 0;
+    for (let j = 0; j < 4; j++) {
+      const u = u0 + (u1 - u0) * (x - ex + 0.25 + (j & 1) / 2) / SB, v = v0 + (v1 - v0) * (y - ex + 0.25 + (j >> 1) / 2) / SH, z = m[6] * u + m[7] * v + 1;
+      const px = Math.max(0, Math.min(w - 1, (m[0] * u + m[1] * v + m[2]) / z | 0)), py = Math.max(0, Math.min(h - 1, (m[3] * u + m[4] * v + m[5]) / z | 0));
+      const o = (py * w + px) * 4;
+      l += data[o] * 0.299 + data[o + 1] * 0.587 + data[o + 2] * 0.114;
+    }
+    g[y * b + x] = Math.sqrt(l / 4);
+  }
+  for (let y = 0; y < hh; y++) for (let x = 0; x < b; x++) {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, y - 5); j <= Math.min(hh - 1, y + 5); j++) for (let i = Math.max(0, x - 5); i <= Math.min(b - 1, x + 5); i++) { s += g[j * b + i]; n++; }
+    aus[y * b + x] = g[y * b + x] - s / n;
+  }
+  return aus;
+}
+/**
+ * Stimmt der Name oben auf der Karte mit der Vorlage überein? Ab etwa 0,6 ja, unter
+ * FREMD ist es meist eine andere Schrift. Geprüft werden die Namenszeile und der
+ * Streifen darunter, wo bei Trainerkarten der Name steht.
+ */
+export const FREMD = 0.45;
+export function namensvergleich(bild, q, vorlagen) {
+  const zonen = [[0.16, 0.66, 0.025, 0.095], [0.05, 0.5, 0.07, 0.135]], a = zonen.map((z) => streifen(bild, q, z, SPIEL)), b = SB + 2 * SPIEL, sb = SB / SPALTEN;
+  return vorlagen.map((v) => Math.min(...zonen.map((zone, n) => {
+    const t = streifen(v, rechteck(0, 0, v.width, v.height), zone, 0);
+    let summe = 0, gewicht = 0;
+    for (let k = 0; k < SPALTEN; k++) {        // spaltenweise, damit leichte Verzerrung nicht stört
+      let vb = 0, best = 0;
+      for (let y = 0; y < SH; y++) for (let x = 0; x < sb; x++) vb += t[y * SB + k * sb + x] ** 2;
+      for (let dy = 0; dy <= 2 * SPIEL; dy++) for (let dx = 0; dx <= 2 * SPIEL; dx++) {
+        let s = 0, va = 0;
+        for (let y = 0; y < SH; y++) {
+          const pa = (y + dy) * b + k * sb + dx, pb = y * SB + k * sb;
+          for (let x = 0; x < sb; x++) { const p = a[n][pa + x]; s += p * t[pb + x]; va += p * p; }
+        }
+        best = Math.max(best, s / Math.sqrt(va * vb + 1e-6));
+      }
+      summe += best * Math.sqrt(vb); gewicht += Math.sqrt(vb);
+    }
+    return summe / (gewicht || 1);
+  })));
 }
 
 const LB = 80, LH = 112;

@@ -1,4 +1,4 @@
-import { DIM, GLEICH, VERSION, datenbank, erkennen, feinvergleich, finden, jubilaeum, verwandt } from './erkennung.js';
+import { DIM, GLEICH, VERSION, datenbank, erkennen, feinvergleich, finden, jubilaeum, namensvergleich, verwandt } from './erkennung.js';
 
 let db, masken, letztes;
 // Jede Nachricht trägt eine Nummer, die Antwort dieselbe.
@@ -26,7 +26,7 @@ onmessage = async ({ data: { nr, art, ...d } }) => {
     } else if (art === 'logo') {
       postMessage({ nr, wert: jubilaeum(letztes.bild, letztes.q, d.original) });
     } else if (art === 'fein') {
-      postMessage({ nr, werte: feinvergleich(letztes.bild, letztes.q, d.vorlagen) });
+      postMessage({ nr, werte: feinvergleich(letztes.bild, letztes.q, d.vorlagen), namen: namensvergleich(letztes.bild, letztes.q, d.vorlagen) });
     }
   } catch (e) { postMessage({ nr, fehler: e.message }); }
 };
