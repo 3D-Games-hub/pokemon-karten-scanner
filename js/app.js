@@ -705,7 +705,7 @@ async function detail(key, liste) {
     ${p ? '' : `<label class="eigen neben">Kein Cardmarket-Preis hinterlegt. Eigener Preis in Euro<input id="d-eigen" inputmode="decimal" value="${e.eigen != null ? esc(e.eigen.toFixed(2).replace('.', ',')) : ''}" placeholder="z. B. 12,50"></label>`}
     <div class="zeile">${p?.produkt ? `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${+p.produkt}">Bei Cardmarket ansehen</a>` : `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(suchtext(e))}">Bei Cardmarket suchen</a>`}
     ${eigeneKarte(e) ? '' : '<button id="d-ausgabe">Andere Ausgabe wählen</button>'}<button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
-    <button id="d-weg" class="warn">Aus Sammlung entfernen</button></div>`);
+    <button id="d-weg" class="warn">Aus Sammlung entfernen</button></div>${buch.liste(e.id)}`);
   const aendern = async (a) => { const n = await umstellen(key, a); if (aktuell === key) aktuell = n.key; detail(n.key, liste); };
   const wechseln = async (sprache, waehlen) => {
     $('#d-spr').disabled = true;
@@ -729,6 +729,7 @@ async function detail(key, liste) {
   $('#d-minus').onclick = async () => { await mengeAendern(key, -1); detail(key, liste); };
   $('#d-plus').onclick = async () => { await mengeAendern(key, 1); detail(key, liste); };
   $('#d-kauf').onclick = () => buch.formular({ art: 'einkauf' }, sammlung.get(key));
+  for (const b of document.querySelectorAll('#blattinhalt [data-buchung]')) b.onclick = () => buch.oeffnen(b.dataset.buchung);
   $('#d-verk').onclick = () => buch.formular({ art: 'verkauf' }, sammlung.get(key));
   $('#d-weg').onclick = async () => {
     const weg = sammlung.get(key); await mengeAendern(key, -weg.menge); blatt.close(); melden(`${weg.name} entfernt`);

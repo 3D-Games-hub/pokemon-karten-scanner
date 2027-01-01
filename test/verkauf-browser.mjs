@@ -55,6 +55,7 @@ try {
   const auf = () => s.locator('#liste button').filter({ hasText: 'Glurak' }).click();
   await auf(); await s.waitForTimeout(1500); if (bilder) await s.screenshot({ path: `${bilder}/details.png` });
   await s.click('#d-kauf'); await s.fill('#b-betrag', '250'); await s.fill('#b-wo', 'Flohmarkt'); await s.click('#b-form .haupt'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
+  await auf(); await s.waitForTimeout(1500); if (bilder) { await s.locator('[data-buchung]').scrollIntoViewIfNeeded(); await s.screenshot({ path: `${bilder}/kosten.png` }); } await s.click('[data-buchung]'); assert.equal(await s.inputValue('#b-betrag'), '250,00'); await s.click('[data-zu]');
   await auf(); await s.waitForTimeout(1500); await s.click('#d-verk'); assert.equal(await s.inputValue('#b-einkauf'), '250,00');
   await s.click('#b-form .haupt'); assert.match(await s.textContent('#meldung'), /Betrag/);
   await s.fill('#b-betrag', '400'); await s.fill('#b-gebuehr', '20'); await s.fill('#b-versand', '5'); await s.fill('#b-porto', '4,5'); if (bilder) await s.screenshot({ path: `${bilder}/formular.png` });
@@ -67,6 +68,9 @@ try {
   await s.click('#b-form .haupt'); await s.waitForSelector('.pakete a.knopf'); assert.match(await s.getAttribute('.pakete a.knopf', 'href'), /deutschepost.*piececode=RR123456789DE$/);
   if (bilder) await s.screenshot({ path: `${bilder}/pakete.png` });
   console.log(await laden('#b-tab')); await s.click('[data-da]'); await s.waitForSelector('.pakete', { state: 'detached' });
+  // Kosten nachträglich ändern: Einkauf 250 -> 200 €, Verkauf rechnet mit; danach Gebühr
+  await s.locator('.buchungen button').filter({ hasText: 'Einkauf,' }).click(); await s.fill('#b-betrag', '200'); await s.click('#b-form .haupt'); await s.waitForFunction(() => /180,50/.test(document.querySelector('.betrag').textContent));
+  await s.locator('.buchungen button').filter({ hasText: 'Verkauf,' }).click(); assert.equal(await s.inputValue('#b-einkauf'), '200,00'); await s.fill('#b-gebuehr', '10'); await s.click('#b-form .haupt'); await s.waitForFunction(() => /190,50/.test(document.querySelector('.betrag').textContent));
   await s.click('[data-ziel=sammlung]'); await s.click('#mehr'); const sich = JSON.parse(await laden('#m-aus')); assert.equal(sich.buchungen.length, 2); await s.click('[data-zu]');
   await s.click('[data-ziel=finanzen]'); await s.locator('.buchungen button').filter({ hasText: 'Verkauf,' }).click(); await s.click('#b-weg'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
   await s.click('[data-ziel=sammlung]'); assert.equal(await s.locator('#liste button').filter({ hasText: 'Glurak' }).count(), 1);

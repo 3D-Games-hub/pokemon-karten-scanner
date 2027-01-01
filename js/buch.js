@@ -54,6 +54,19 @@ export function einkaufspreis(l, karte) {
   const e = l.filter((b) => b.art === 'einkauf' && gleich(b.karte, karte)), n = e.reduce((s, b) => s + b.menge, 0);
   return n ? summe(e, (b) => b.betrag) / n : null;
 }
+/**
+ * Verkäufe, deren Einkaufspreis nach einer Änderung an den Einkäufen nicht mehr stimmt, mit dem neuen Preis.
+ * Von Hand eingetragene Preise bleiben, ebenso Verkäufe vor dem Einkauf.
+ */
+export function nachziehen(vorher, nachher, karte) {
+  const kosten = (l, v) => { const p = einkaufspreis(l.filter((b) => b.datum <= v.datum), karte); return p == null ? null : c(p * v.menge) / 100; };
+  return nachher.filter((v) => v.art === 'verkauf' && gleich(v.karte, karte)).flatMap((v) => {
+    const a = kosten(vorher, v), n = kosten(nachher, v);
+    return a !== n && (v.einkauf ?? null) === a ? [{ ...v, einkauf: n }] : [];
+  });
+}
+/** Alle Buchungen zu einer Karte, neueste zuerst */
+export const zurKarte = (l, id) => l.filter((b) => b.karte?.id === id).sort((a, b) => b.datum.localeCompare(a.datum) || b.neu - a.neu);
 
 /** Nur vollständige Buchungen aus einer Sicherung übernehmen */
 export const gueltig = (b) => typeof b?.id === 'string' && Object.hasOwn(ARTEN, b.art) && /^\d{4}-\d{2}-\d{2}$/.test(b.datum) && typeof b.text === 'string'
