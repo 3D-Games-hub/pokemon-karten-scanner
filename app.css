@@ -49,8 +49,8 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 .wahl button { flex: 0 0 auto; flex-direction: column; width: 84px; padding: 5px; font-size: 12px; line-height: 1.2; }
 .wahl img { width: 72px; aspect-ratio: 63/88; border-radius: 4px; margin-bottom: 4px; background: var(--grund); }
 
-#sammlung { padding: calc(env(safe-area-inset-top) + 16px) 14px calc(var(--fuss) + 16px); max-width: 1000px; margin: auto; }
-#sammlung header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#sammlung, #finanzen { padding: calc(env(safe-area-inset-top) + 16px) 14px calc(var(--fuss) + 16px); max-width: 1000px; margin: auto; }
+#sammlung header, #finanzen header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #summe { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #anzahl, #stand { color: var(--leise); font-size: 14px; }
@@ -97,4 +97,11 @@ button:disabled { opacity: .45; cursor: default; }
 .verkauf li > div:first-child { grid-column: 1 / -1; } .verkauf li > .menge { max-width: 190px; }
 .verkauf li > div { min-width: 0; overflow-wrap: anywhere; } .verkauf small { display: block; color: var(--leise); } .verkauf small.warn { color: var(--rot); }
 .verkauf input { text-align: right; font-variant-numeric: tabular-nums; }
+#finanzen header select { width: auto; } #finanzen h3 { font-size: 15px; margin-top: 22px; }
+#finanzen .betrag { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#finanzen .werte + .neben { margin-top: 8px; }
+.buchungen { list-style: none; padding: 0; margin-top: 6px; }
+.buchungen button { width: 100%; justify-content: space-between; gap: 12px; padding: 8px 0; border: 0; border-top: 1px solid var(--linie); border-radius: 0; background: none; text-align: left; }
+.buchungen span { min-width: 0; overflow-wrap: anywhere; } .buchungen .zahl { flex: none; text-align: right; font-variant-numeric: tabular-nums; } .buchungen small { display: block; color: var(--leise); }
+.felder .breit { grid-column: 1 / -1; } .felder input { margin-top: 3px; }
 #meldung { position: fixed; left: 50%; bottom: calc(var(--fuss) + 14px); transform: translateX(-50%); background: var(--nacht); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 5; width: max-content; max-width: 90vw; }

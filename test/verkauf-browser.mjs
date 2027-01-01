@@ -42,5 +42,28 @@ try {
   // Anderer Zustand: Auswahl bleibt, eigener Preis fällt weg
   await s.locator('#liste button').filter({ hasText: '71,59' }).click(); await s.selectOption('#d-zus', 'EX'); await s.waitForTimeout(1500); await s.click('[data-zu]');
   await s.click('#verkaufen'); assert.equal(await reihe.locator('input').inputValue(), ''); assert.match(await reihe.locator('output').textContent(), /1\/1/);
+  await s.click('[data-zu]');
+  // Finanzen: Einkauf und Verkauf aus den Details, Sammlung schrumpft, Löschen legt zurück, Sicherung enthält alles
+  const auf = () => s.locator('#liste button').filter({ hasText: 'Glurak' }).click();
+  await auf(); await s.waitForTimeout(1500); if (bilder) await s.screenshot({ path: `${bilder}/details.png` });
+  await s.click('#d-kauf'); await s.fill('#b-betrag', '250'); await s.fill('#b-wo', 'Flohmarkt'); await s.click('#b-form .haupt'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
+  await auf(); await s.waitForTimeout(1500); await s.click('#d-verk'); assert.equal(await s.inputValue('#b-einkauf'), '250,00');
+  await s.click('#b-form .haupt'); assert.match(await s.textContent('#meldung'), /Betrag/);
+  await s.fill('#b-betrag', '400'); await s.fill('#b-gebuehr', '20'); await s.fill('#b-versand', '5'); await s.fill('#b-porto', '4,5'); if (bilder) await s.screenshot({ path: `${bilder}/formular.png` });
+  await s.click('#b-form .haupt'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
+  assert.equal(await s.locator('#liste button').filter({ hasText: 'Glurak' }).count(), 0);
+  await s.reload(); await s.click('[data-ziel=finanzen]'); await s.waitForSelector('.buchungen button'); assert.match(await s.textContent('.betrag'), /130,50/);
+  if (bilder) await s.screenshot({ path: `${bilder}/finanzen.png`, fullPage: true });
+  console.log(await laden('#b-tab'));
+  await s.click('[data-ziel=sammlung]'); await s.click('#mehr'); const sich = JSON.parse(await laden('#m-aus')); assert.equal(sich.buchungen.length, 2); await s.click('[data-zu]');
+  await s.click('[data-ziel=finanzen]'); await s.locator('.buchungen button').filter({ hasText: 'Verkauf' }).click(); await s.click('#b-weg'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
+  await s.click('[data-ziel=sammlung]'); assert.equal(await s.locator('#liste button').filter({ hasText: 'Glurak' }).count(), 1);
+  await s.click('#mehr'); await s.setInputFiles('#m-ein', { name: 's.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(sich)) }); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
+  await s.click('[data-ziel=finanzen]'); assert.equal(await s.locator('.buchungen button').count(), 2);
+  // Bestehende Sammlung aus der alten Datenbankfassung übersteht die Umstellung
+  const alt = await (await br.newContext()).newPage(); await alt.route('**/js/app.js', (r) => r.abort()); await alt.goto(`http://localhost:${server.address().port}/`);
+  await alt.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner', 1); r.onupgradeneeded = () => r.result.createObjectStore('sammlung', { keyPath: 'key' });
+    r.onsuccess = () => { const t = r.result.transaction('sammlung', 'readwrite'); t.objectStore('sammlung').put({ key: 'x|holo|de|NM', id: 'x', variante: 'holo', varianteName: 'Holo', sprache: 'de', zustand: 'NM', menge: 2, name: 'Alt', en: '', setName: 'S', nr: '1', bild: '', preis: null, geprueft: Date.now(), neu: 1 }); t.oncomplete = () => { r.result.close(); ja(); }; }; }));
+  await alt.unroute('**/js/app.js'); await alt.reload(); await alt.click('[data-ziel=sammlung]'); await alt.waitForSelector('#liste button'); assert.match(await alt.textContent('#anzahl'), /^2 Karten/);
   console.log('Seitenfehler:', fehler); assert.equal(fehler.length, 0);
 } finally { await br.close(); server.closeAllConnections(); server.close(); }
