@@ -814,12 +814,16 @@ const buch = buchAnlegen({
 });
 
 /* ---------- Sammlungsansicht ---------- */
+let nurOhnePreis = false;
 function sammlungZeigen() {
   const a = [...sammlung.values()], stueck = a.reduce((s, e) => s + e.menge, 0);
   $('#summe').textContent = euro(a.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0));
   const ohnePreis = a.filter((e) => wertVon(e) == null).length;
   $('#anzahl').textContent = stueck ? `${stueck} ${stueck === 1 ? 'Karte' : 'Karten'}${ohnePreis ? `, ${ohnePreis} ohne Preis` : ''}` : 'Noch keine Karten';
   $('#auffrischen').hidden = !a.length;
+  if (!ohnePreis) nurOhnePreis = false;      // alle haben einen Preis: wieder die ganze Sammlung zeigen
+  const f = $('#ohnepreis');
+  f.hidden = !ohnePreis; f.textContent = `Kein Preis (${ohnePreis})`; f.setAttribute('aria-pressed', nurOhnePreis);
   const st = a.map((e) => e.preis?.stand).filter(Boolean).sort().pop();
   $('#stand').textContent = st ? `Günstigste Angebote („ab“) bei Cardmarket vom ${new Date(st).toLocaleDateString('de-DE')}` : '';
   const w = glatt($('#filtertext').value), wert = (e) => wertVon(e) ?? -1;
@@ -829,7 +833,7 @@ function sammlungZeigen() {
   };
   const nachSet = ord.set, reihe = Object.keys(SPRACHEN), art = $('#sortierung').value;
   ord.sprache = (x, y) => reihe.indexOf(x.sprache) - reihe.indexOf(y.sprache) || nachSet(x, y);
-  const l = a.filter((e) => glatt(`${e.name} ${e.en} ${e.setName} ${e.nr}`).includes(w)).sort(ord[art]);
+  const l = a.filter((e) => (!nurOhnePreis || wertVon(e) == null) && glatt(`${e.name} ${e.en} ${e.setName} ${e.nr}`).includes(w)).sort(ord[art]);
   merken('sortierung', art);
   // Überschriften je Sprache und Set mit Anzahl und Wert
   const summe = (f) => { const g = l.filter(f), n = g.reduce((s, e) => s + e.menge, 0); return `<small>${n} ${n === 1 ? 'Karte' : 'Karten'}, ${euro(g.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0))}</small>`; };
@@ -843,6 +847,7 @@ function sammlungZeigen() {
 }
 $('#liste').onclick = (e) => { const b = e.target.closest('button'); if (b) detail(b.dataset.key); };
 $('#filtertext').oninput = sammlungZeigen;
+$('#ohnepreis').onclick = () => { nurOhnePreis = !nurOhnePreis; sammlungZeigen(); };
 $('#sortierung').value = gemerkt('sortierung', 'neu'); if (!$('#sortierung').value) $('#sortierung').value = 'neu';
 $('#sortierung').onchange = sammlungZeigen;
 $('#auffrischen').onclick = () => preiseAuffrischen(true);
