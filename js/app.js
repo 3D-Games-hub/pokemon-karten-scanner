@@ -109,8 +109,8 @@ let aktualisiert = false;
 async function ausgabenAngleichen() {
   if (!bereit) return;
   for (const e of [...sammlung.values()].filter(passtNicht)) {
-    const l = await andereAusgaben(e, e.sprache, true).catch(() => []);
-    if (l.length === 1 && sammlung.get(e.key) === e) await umstellen(e.key, { ...angaben(l[0]), variante: '?', varianteName: '', preis: null, eigen: null, geprueft: 0 });
+    const l = await andereAusgaben(e, e.sprache).catch(() => []);
+    if (l.length === 1 && sammlung.get(e.key) === e) await umstellen(e.key, { ...angaben(l[0]), fremd: false, variante: '?', varianteName: '', preis: null, eigen: null, geprueft: 0 });
   }
 }
 /** Beim Öffnen nur ältere Preise; mit alle = true (Knopf) jede Karte neu abfragen */
@@ -148,35 +148,70 @@ const neuerEintrag = (k) => {
 
 /* ---------- Sprache von Hand ändern ---------- */
 const istAsiatisch = (sprache) => ['ja', 'zh', 'ko'].includes(sprache);
-const passtNicht = (e) => istAsiatisch(e.sprache) !== !!e.asien && !e.fremd;
+// fremd mit unverändertem Set: Es wurde noch keine Ausgabe in der neuen Sprache gefunden
+const passtNicht = (e) => istAsiatisch(e.sprache) !== !!e.asien && !eigeneKarte(e) && !e.ohne && (!e.fremd || karten.find((x) => x.id === e.id)?.set === e.set);
 /** Ohne gefundene Ausgabe in der Sprache der Karte wäre der Preis der anderen Ausgabe falsch */
 const preisFuer = (e, v) => (e.fremd ? null : v.preis);
 
 /** Karten der anderen Sprachgruppe mit demselben Motiv */
 const stamm = (n) => n.replace(/[- ](ex|GX|V|VMAX|VSTAR)$/i, '');
-async function andereAusgaben(e, sprache, nurMotiv) {
+const inSprache = (sprache) => MODI[sprache === 'zh' ? 'zh' : istAsiatisch(sprache) ? 'ja' : 'west'];
+async function andereAusgaben(e, sprache) {
   const k = karten.find((x) => x.id === e.id);
   if (!bereit || !k) return [];
   const { liste } = k.merkmale.length ? await fragen({ art: 'verwandte', von: k.merkmale }) : { liste: [] };
-  const gruppe = MODI[sprache === 'zh' ? 'zh' : istAsiatisch(sprache) ? 'ja' : 'west'];
-  const l = [...new Map(liste.flatMap((i) => anVektor[i]).filter(gruppe).map((x) => [x.id, x])).values()];
-  // Ohne passendes Motiv alle Karten dieses Pokémon anbieten, neue Sets zuerst
-  if (!l.length) return nurMotiv ? [] : karten.filter((x) => gruppe(x) && stamm(x.name) === stamm(k.name)).reverse().slice(0, 40);
+  const l = [...new Map(liste.flatMap((i) => anVektor[i]).filter(inSprache(sprache)).map((x) => [x.id, x])).values()];
   const gleicherName = l.filter((x) => x.name === k.name);
   // Ausgaben mit eigenem Bild sind gesichert, die übrigen nur über das Motiv zugeordnet
   return (gleicherName.length ? gleicherName : l).sort((a, b) => a.geliehen - b.geliehen).slice(0, 20);
 }
+/** Alle Karten desselben Pokémon in dieser Sprache, neue Sets zuerst */
+function gleichesPokemon(e, sprache) {
+  const k = karten.find((x) => x.id === e.id) ?? e, gruppe = karten.filter(inSprache(sprache));
+  const deutsch = k.asien ? null : karten.find((x) => !x.asien && x.en === k.en && x.name !== x.en);
+  const nach = new Map(); for (const x of gruppe) { const n = stamm(x.name); nach.has(n) ? nach.get(n).push(x) : nach.set(n, [x]); }
+  for (const n of [k.name, deutsch?.name].filter(Boolean).map(stamm)) {
+    // „Ashs Pikachu“ oder „Galar-Flampivian“: notfalls zählt der Pokémon-Name darin
+    const t = nach.has(n) ? n : n.split(/[\s-]+/).filter((w) => w.length > 2 && nach.has(w)).pop();
+    if (t) return nach.get(t).slice().reverse();
+  }
+  return [];
+}
+/** Suche nach Name, Set und Nummer */
+function suchen(text, gruppe = () => true, grenze = 60) {
+  const w = glatt(text).split(/\s+/).filter(Boolean), l = [];
+  if (!w.length || text.trim().length < 2) return l;
+  for (let i = karten.length - 1; i >= 0 && l.length < grenze; i--) {
+    if (!gruppe(karten[i])) continue;
+    const k = karte(i), t = glatt(`${k.name} ${k.en} ${k.setName}`), n = nummer(k).toLowerCase().replace(/^0+/, '');
+    if (w.every((x) => t.includes(x) || (/\d/.test(x) && (n === x.replace(/^0+/, '').replace(/\/0+/, '/') || k.nr.toLowerCase().replace(/^0+/, '') === x.replace(/^0+/, ''))))) l.push(k);
+  }
+  return l;
+}
 /** Nachfragen, wenn es mehrere Ausgaben gibt. null = abgebrochen */
 const CN = {};                // Auswahl „Vereinfachtes Chinesisch“
+const FEHLT = {};             // Auswahl „steht nicht in der Liste“
 function ausgabeWaehlen(liste, sprache, cn) {
   return new Promise((ja) => {
+    const zeile = (k) => `<li><button data-i="${k.i}"><img loading="lazy" src="${esc(bildUrl(k.bild))}" alt=""><span>${esc(k.name)}<small>${esc(nummer(k))}, ${esc(k.setName)}</small></span></button></li>`;
+    const extra = cn ? `<li><button data-i="cn"><img src="${esc(bildUrl(cn.bild))}" alt=""><span>Vereinfachtes Chinesisch<small>Set-Kürzel endet auf C, zum Beispiel CSV3C</small></span></button></li>` : '';
     blattZeigen(`<div class="kopf"><div><h2>Welche Ausgabe ist es?</h2><p class="neben">${esc(SPRACHEN[sprache])}. Die Nummer steht unten auf der Karte.</p></div><button data-zu>Abbrechen</button></div>
-      <ul class="treffer">${liste.map((k) => `<li><button data-i="${k.i}"><img loading="lazy" src="${esc(bildUrl(k.bild))}" alt=""><span>${esc(k.name)}<small>${esc(nummer(k))}, ${esc(k.setName)}</small></span></button></li>`).join('')}${cn ? `<li><button data-i="cn"><img src="${esc(bildUrl(cn.bild))}" alt=""><span>Vereinfachtes Chinesisch<small>Set-Kürzel endet auf C, zum Beispiel CSV3C</small></span></button></li>` : ''}</ul>`);
+      <div class="zeile"><input id="a-text" type="search" autocomplete="off" placeholder="Set oder Nummer, z. B. ${istAsiatisch(sprache) ? 'SV8a 076' : '059/131'}" aria-label="Ausgabe suchen"></div>
+      <ul class="treffer"></ul><div class="zeile"><button id="a-fehlt">Steht nicht in der Liste</button></div>`);
+    const ul = $('#blattinhalt .treffer'), f = $('#a-text');
+    // erst unter den Vorschlägen suchen, dann unter allen Karten dieser Sprache
+    f.oninput = () => {
+      const t = f.value.trim(), alle = t.length > 1 ? suchen(t, inSprache(sprache)) : [], vor = new Set(liste.map((k) => k.id));
+      const l = t.length > 1 ? [...alle.filter((k) => vor.has(k.id)), ...alle.filter((k) => !vor.has(k.id))] : liste.slice(0, 60);
+      ul.innerHTML = l.map(zeile).join('') + extra || `<li class="neben">${t.length > 1 ? 'Nichts gefunden. Versuche nur die Nummer.' : 'Kein Vorschlag. Tippe das Set-Kürzel oder die Nummer von der Karte ein.'}</li>`;
+    };
+    f.oninput();
     let fertig = false;
     const ende = (k) => { if (fertig) return; fertig = true; blatt.removeEventListener('close', zu); ja(k); };
-    const zu = () => ende(null);
+    const zu = () => { melden('Nichts geändert'); ende(null); };
     blatt.addEventListener('close', zu);
-    $('#blattinhalt .treffer').onclick = (ev) => { const b = ev.target.closest('button'); if (b) ende(b.dataset.i === 'cn' ? CN : karte(+b.dataset.i)); };
+    $('#a-fehlt').onclick = () => ende(FEHLT);
+    ul.onclick = (ev) => { const b = ev.target.closest('button'); if (b) ende(b.dataset.i === 'cn' ? CN : karte(+b.dataset.i)); };
   });
 }
 /**
@@ -208,25 +243,25 @@ function cnFragen(k, vor) {
 }
 const angaben = (k) => ({ id: k.id, set: k.set, setName: k.setName, nr: nummer(k), name: k.name, en: k.en, asien: k.asien, bild: k.bild });
 /** Änderungen am Eintrag für eine neue Sprache, samt Ausgabe und Preis. null = abgebrochen */
-async function fuerSprache(e, sprache) {
+async function fuerSprache(e, sprache, waehlen = false) {
   const k0 = karten.find((x) => x.id === e.id);
   // Bei chinesischen Karten stehen eigenes Set und eigene Nummer im Eintrag, zurück zur Ausgabe aus der Datenbank
-  let neu = { sprache, fremd: false, ...(e.fremd && k0 ? angaben(k0) : {}) }, id = e.id;
-  if (istAsiatisch(sprache) !== !!e.asien || (sprache === 'zh' && k0 && !k0.zh)) {
+  let neu = { sprache, fremd: false, ohne: false, ...(e.fremd && k0 ? angaben(k0) : {}) }, id = e.id;
+  if (waehlen || istAsiatisch(sprache) !== !!e.asien || (sprache === 'zh' && k0 && !k0.zh)) {
     if (!bereit) { melden('Kartendaten laden noch, gleich noch einmal versuchen'); return null; }
-    let l = await andereAusgaben(e, sprache);
-    if (sprache === 'zh' && k0) {
-      const k = l.length ? await ausgabeWaehlen(l, sprache, k0) : CN;
-      if (!k) return null;
-      if (k === CN) { const a = await cnFragen(k0); return a && { ...a, eigen: null }; }
-      l = [k];
+    const motiv = await andereAusgaben(e, sprache), chinesisch = sprache === 'zh' && k0;
+    let k = motiv[0];
+    if (chinesisch && !motiv.length && !waehlen) k = CN;
+    else if (waehlen || chinesisch || motiv.length !== 1) {
+      const l = motiv.length && !waehlen ? motiv : [...new Map([...motiv, ...gleichesPokemon(e, sprache)].map((x) => [x.id, x])).values()];
+      k = await ausgabeWaehlen(l, sprache, chinesisch ? k0 : null);
     }
-    if (!l.length) {
-      melden(`Keine Ausgabe auf ${SPRACHEN[sprache]} gefunden. Du kannst unter „Details“ einen eigenen Preis eintragen.`);
-      return { sprache, fremd: true, preis: null, geprueft: Date.now() };
-    }
-    const k = l.length === 1 ? l[0] : await ausgabeWaehlen(l, sprache);
     if (!k) return null;
+    if (k === CN) { const a = await cnFragen(k0); return a && { ...a, ohne: false, eigen: null }; }
+    if (k === FEHLT) {
+      melden(`Ohne Preis gespeichert. Du kannst unter „Details“ einen eigenen Preis eintragen.`);
+      return { ...neu, fremd: true, ohne: true, preis: null, geprueft: Date.now() };
+    }
     id = k.id;
     neu = { ...neu, ...angaben(k), variante: '?', varianteName: '', preis: null, eigen: null, geprueft: 0 };
   }
@@ -645,7 +680,11 @@ blatt.onclose = () => {
 };
 const kopf = (t, u = '') => `<div class="kopf"><div><h2>${t}</h2>${u}</div><button data-zu>Fertig</button></div>`;
 
-const englisch = (e) => (e.asien ? e.name : e.en || e.name);
+// Suchtext für Cardmarket. Die Nummer der deutschen Karte würde bei anderen Ausgaben zur falschen führen
+const suchtext = (e) => {
+  if (!e.asien && !e.fremd) return `${e.en || e.name} ${e.nr.split('/')[0]}`;
+  const n = stamm(e.name); return stamm((!e.asien && e.en) || karten.find((x) => !x.asien && stamm(x.name) === n && x.en && x.en !== x.name)?.en || e.name);
+};
 const gefragt = new Set();
 async function detail(key, liste) {
   const e = sammlung.get(key); if (!e) { blatt.close(); return; }
@@ -654,7 +693,7 @@ async function detail(key, liste) {
   blattZeigen(`${kopf(esc(e.name), `<p class="neben">${esc(e.setName)}, ${esc(e.nr)}</p>`)}
     <img class="gross" src="${esc(bildUrl(e.bild, 'high'))}" alt="${esc(e.name)}">
     <p class="preis">${esc(preisText(e))}</p>
-    ${passtNicht(e) ? `<p class="neben">Dieser Preis gehört zur ${e.asien ? 'asiatischen' : 'westlichen'} Ausgabe.</p><div class="zeile"><button id="d-passt" class="haupt">Preis für ${esc(SPRACHEN[e.sprache])} holen</button></div>` : ''}
+    ${passtNicht(e) ? `<p class="neben">Set und Nummer gehören noch zur ${e.asien ? 'asiatischen' : 'westlichen'} Ausgabe.</p><div class="zeile"><button id="d-passt" class="haupt">Ausgabe auf ${esc(SPRACHEN[e.sprache])} wählen</button></div>` : ''}
     <div class="felder">
       <label>Ausführung<select id="d-var">${opt(varianten, e.variante)}</select></label>
       <label>Sprache<select id="d-spr">${opt(SPRACHEN, e.sprache)}</select></label>
@@ -664,13 +703,13 @@ async function detail(key, liste) {
     ${p ? `<table class="werte"><tr><td>Ab</td><td>${euro(p.ab)}</td></tr><tr><td>Trend</td><td>${euro(p.trend)}</td></tr><tr><td>Schnitt 7 Tage</td><td>${euro(p.t7)}</td></tr><tr><td>Schnitt 30 Tage</td><td>${euro(p.t30)}</td></tr></table>
     <p class="neben">Cardmarket, Stand ${esc(new Date(p.stand).toLocaleDateString('de-DE'))}. ${p.ab != null ? '„Ab“ ist das günstigste Angebot' : 'Gerade kein „Ab“-Preis bekannt, deshalb gilt der Trend. Er gilt'} über alle Sprachen und Zustände hinweg${p.gemischt ? ' und fasst hier mehrere Auflagen zusammen, zum Beispiel 1. Edition und Unlimited' : ''}.</p>` : ''}
     ${p ? '' : `<label class="eigen neben">Kein Cardmarket-Preis hinterlegt. Eigener Preis in Euro<input id="d-eigen" inputmode="decimal" value="${e.eigen != null ? esc(e.eigen.toFixed(2).replace('.', ',')) : ''}" placeholder="z. B. 12,50"></label>`}
-    <div class="zeile">${p?.produkt ? `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${+p.produkt}">Bei Cardmarket ansehen</a>` : `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(`${englisch(e)} ${e.nr.split('/')[0]}`)}">Bei Cardmarket suchen</a>`}
-    <button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
+    <div class="zeile">${p?.produkt ? `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${+p.produkt}">Bei Cardmarket ansehen</a>` : `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(suchtext(e))}">Bei Cardmarket suchen</a>`}
+    ${eigeneKarte(e) ? '' : '<button id="d-ausgabe">Andere Ausgabe wählen</button>'}<button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
     <button id="d-weg" class="warn">Aus Sammlung entfernen</button></div>`);
   const aendern = async (a) => { const n = await umstellen(key, a); if (aktuell === key) aktuell = n.key; detail(n.key, liste); };
-  const wechseln = async (sprache) => {
+  const wechseln = async (sprache, waehlen) => {
     $('#d-spr').disabled = true;
-    const a = await fuerSprache(e, sprache);
+    const a = await fuerSprache(e, sprache, waehlen);
     if (!a || !sammlung.has(key)) { if (blatt.open) detail(key, liste); return; }
     spracheMerken(sprache);
     const n = await umstellen(key, a); if (aktuell === key) { aktuell = n.key; ausfuehrungenJetzt = null; }
@@ -680,6 +719,7 @@ async function detail(key, liste) {
   // Sprache und Ausgabe passen nicht zusammen: gleich nach der richtigen Ausgabe suchen
   if (passtNicht(e) && bereit && !gefragt.has(key)) { gefragt.add(key); wechseln(e.sprache); return; }
   if ($('#d-passt')) $('#d-passt').onclick = () => wechseln(e.sprache);
+  if ($('#d-ausgabe')) $('#d-ausgabe').onclick = () => wechseln(e.sprache, true);
   $('#d-zus').onchange = (x) => { merken('zustand', x.target.value); aendern({ zustand: x.target.value }); };
   $('#d-var').onchange = (x) => { const v = liste?.find((a) => a.id === x.target.value); if (v) aendern({ variante: v.id, varianteName: v.name, preis: preisFuer(e, v), geprueft: Date.now() }); };
   if ($('#d-eigen')) $('#d-eigen').onchange = (x) => {
@@ -710,11 +750,7 @@ $('#handsuche').onclick = () => {
   blattZeigen(`${kopf('Karte suchen')}<div class="zeile"><input id="s-text" type="search" placeholder="Name oder Nummer, z. B. Glurak 4/102" aria-label="Name oder Nummer"></div><ul class="treffer"></ul>`);
   const f = $('#s-text'); f.focus();
   f.oninput = () => {
-    const w = glatt(f.value).split(/\s+/).filter(Boolean), l = [];
-    if (w.join('').length > 1) for (let i = 0; i < karten.length && l.length < 60; i++) {
-      const k = karte(i), t = glatt(`${k.name} ${k.en} ${k.setName}`), n = nummer(k).toLowerCase().replace(/^0+/, '');
-      if (w.every((x) => t.includes(x) || (/\d/.test(x) && (n === x.replace(/^0+/, '').replace(/\/0+/, '/') || k.nr.toLowerCase().replace(/^0+/, '') === x.replace(/^0+/, ''))))) l.push(k);
-    }
+    const l = suchen(f.value);
     $('.treffer').innerHTML = l.map((k) => `<li><button data-i="${k.i}"><img loading="lazy" src="${esc(bildUrl(k.bild))}" alt=""><span>${esc(k.name)}<small>${k.asien ? (k.ja ? 'Japanisch, ' : 'Chinesisch, ') : ''}${esc(k.setName)}, ${esc(nummer(k))}</small></span></button></li>`).join('')
       || (f.value.length > 1 ? '<li class="neben">Nichts gefunden. Der englische Name oder nur die Nummer hilft manchmal.</li>' : '');
   };

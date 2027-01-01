@@ -27,6 +27,20 @@ try {
   };
   const preis = () => s.textContent('#ergebnis .preis'), ort = () => s.textContent('#ergebnis .fund .neben');
 
+  // Britzigel: direkt umstellen, und ein Eintrag, der früher ohne japanische Ausgabe hängen blieb
+  if (!process.env.NUR_ALT) { await holen('Britzigel 109', '109/'); await s.selectOption('#f-spr', 'ja'); await s.waitForFunction(() => /^M6 .*082/.test(document.querySelector('#ergebnis .fund .neben')?.textContent)); console.log('Britzigel', await ort(), await preis()); await s.click('#f-weg'); }
+  await holen('Britzigel 109', '109/');
+  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; o.delete(e.key); Object.assign(e, { sprache: 'ja', fremd: true, preis: null }); e.key = [e.id, e.variante, e.sprache, e.zustand].join('|'); o.put(e).onsuccess = ja; }; }; }));
+  await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]');
+  await s.waitForFunction(() => /M6 .*082/.test(document.querySelector('#liste').textContent) && /€/.test(document.querySelector('#liste').textContent)); console.log('hängender Eintrag:', await s.textContent('#liste'));
+  await s.locator('#liste button').first().click(); await s.waitForSelector('#d-ausgabe');
+  // Andere Ausgabe wählen: Vorschläge, Suche, und ohne Treffer bleibt kein fremder Preis stehen
+  await s.click('#d-ausgabe'); await s.waitForSelector('#a-text'); assert.ok(await s.locator('#blatt .treffer button').count() > 1); await foto('ausgabe');
+  await s.fill('#a-text', 'SV2D 022'); await s.locator('#blatt .treffer button', { hasText: 'SV2D' }).first().click();
+  await s.waitForFunction(() => /^SV2D/.test(document.querySelector('#blatt .kopf .neben')?.textContent)); await s.waitForSelector('#d-ausgabe');
+  await s.click('#d-ausgabe'); await s.click('#a-fehlt'); await s.waitForSelector('#d-eigen'); assert.equal(await s.textContent('#blatt .preis'), 'kein Preis');
+  console.log('Suche', await s.getAttribute('#blatt a.knopf', 'href')); await foto('fehlt'); await s.click('#d-weg'); await s.click('[data-ziel=scannen]');
+
   await holen('Nachtara 059/131', '059/131'); const de = await preis();
   await s.selectOption('#f-spr', 'en'); await s.waitForSelector('#f-spr:not([disabled])'); assert.equal(await preis(), de); assert.match(await ort(), /059\/131/);
   await s.selectOption('#f-spr', 'ja');

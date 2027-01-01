@@ -51,7 +51,7 @@ try {
   await s.click('#b-form .haupt'); assert.match(await s.textContent('#meldung'), /Betrag/);
   await s.fill('#b-betrag', '400'); await s.fill('#b-gebuehr', '20'); await s.fill('#b-versand', '5'); await s.fill('#b-porto', '4,5'); if (bilder) await s.screenshot({ path: `${bilder}/formular.png` });
   await s.click('#b-form .haupt'); await s.waitForSelector('#blatt:not([open])', { state: 'attached' });
-  assert.equal(await s.locator('#liste button').filter({ hasText: 'Glurak' }).count(), 0);
+  await s.waitForFunction(() => !/Glurak/.test(document.querySelector('#liste').textContent));
   await s.reload(); await s.click('[data-ziel=finanzen]'); await s.waitForSelector('.buchungen button'); assert.match(await s.textContent('.betrag'), /130,50/);
   if (bilder) await s.screenshot({ path: `${bilder}/finanzen.png`, fullPage: true });
   // Sendung: offen, dann verschickt mit Nummer und Link, dann angekommen
