@@ -1,2 +1,8 @@
 node_modules/
 .test-bilder/
+werkzeug/lesen/*.pt
+werkzeug/lesen/*.pkl
+werkzeug/lesen/*.json
+werkzeug/lesen/f/
+werkzeug/lesen/*.png
+__pycache__/

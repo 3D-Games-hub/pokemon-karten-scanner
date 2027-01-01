@@ -53,7 +53,7 @@ try {
   // früher nur im Sprachfeld umgestellter Eintrag: Preis lässt sich nachholen
   await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result[0]; o.delete(e.key); e.sprache = 'ja'; e.key = [e.id, e.variante, e.sprache, e.zustand].join('|'); o.put(e).onsuccess = ja; }; }; }));
   await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); assert.equal(await s.locator('#liste button').count(), 1);
-  await s.locator('#liste button').first().click(); await s.click('#d-passt');
+  await s.locator('#liste button').first().click();            // fragt von selbst nach der Ausgabe
   await s.waitForFunction(() => document.querySelector('.treffer') || /SV/.test(document.querySelector('#blatt .kopf .neben').textContent));
   console.log('Nachholen:', (await s.locator('#blatt .treffer button').allTextContents()).join(' | ')); if (await s.locator('#blatt .treffer').count()) await s.locator('.treffer button', { hasText: '076/187' }).click();
   await s.waitForFunction(() => /^SV/.test(document.querySelector('#blatt .kopf .neben')?.textContent)); assert.equal(await s.locator('#d-passt').count(), 0); await s.click('[data-zu]');
@@ -77,6 +77,14 @@ try {
   assert.equal(await preis(), 'kein Preis'); assert.equal(await s.inputValue('#f-spr'), 'zh'); await foto('cn-fertig');
   await s.selectOption('#f-spr', 'de'); await s.waitForFunction((w) => document.querySelector('#ergebnis .fund .neben').textContent === w, west); assert.equal(await preis(), westPreis); console.log('Chinesisch ok', west, westPreis);
   await s.click('#f-weg');
+
+  // Alter Eintrag mit falscher Sprache stellt sich beim Öffnen der Sammlung selbst um; Sortierung mit Überschriften
+  await holen('Dedenne TG07', 'TG07');
+  await s.evaluate(() => new Promise((ja) => { const r = indexedDB.open('karten-scanner'); r.onsuccess = () => { const o = r.result.transaction('sammlung', 'readwrite').objectStore('sammlung'); o.getAll().onsuccess = (x) => { const e = x.target.result.find((y) => y.nr.startsWith('TG07')); o.delete(e.key); e.sprache = 'ja'; e.key = [e.id, e.variante, e.sprache, e.zustand].join('|'); o.put(e).onsuccess = ja; }; }; }));
+  await holen('Glurak 4/102', '4/102'); await s.waitForFunction(() => document.querySelector('#f-spr') && /4\/102/.test(document.querySelector('#ergebnis .fund .neben').textContent)); await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]');
+  await s.waitForFunction(() => /S8b/.test(document.querySelector('#liste').textContent)); await s.selectOption('#sortierung', 'sprache');
+  const titel = await s.locator('#liste h2, #liste h3').allTextContents(); console.log('Überschriften:', titel.join(' | ')); assert.equal(titel[0], 'Deutsch'); assert.ok(titel.includes('Japanisch')); await foto('sortierung');
+  await s.reload(); await bereit(); assert.equal(await s.inputValue('#sortierung'), 'sprache');
 
   // Stopp beendet die Kamera und führt zur Sammlung
   await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])'); await foto('stopp'); await s.click('#stopp');

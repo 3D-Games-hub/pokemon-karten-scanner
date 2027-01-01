@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import sharp from 'sharp';
-import { DIM, VERSION, merkmale, packen, rechteck } from '../js/erkennung.js';
+import { DIM, VERSION, datenbank, merkmale, packen, rechteck, verwandt } from '../js/erkennung.js';
 
 const API = 'https://api.tcgdex.net/v2', BILD = 'https://assets.tcgdex.net/';
 const ziel = new URL('../daten/', import.meta.url);
@@ -43,6 +43,11 @@ const pfad = (u) => (u ? u.replace(BILD, '') : '');
 /* ---------- Westliche Karten ---------- */
 const sets = {}, setsAsien = {};
 for (const s of [...setsEn, ...setsDe]) if (!digital.has(s.id)) sets[s.id] = [s.name, s.cardCount?.official ?? 0];
+// Aufgedrucktes Kürzel, ab Karmesin & Purpur steht es neben der Nummer
+for (const r of ['sv', 'me']) for (const s of (await holen(`${API}/en/series/${r}`))?.sets ?? []) {
+  const a = (await holen(`${API}/en/sets/${s.id}`))?.abbreviation?.official;
+  if (a && /^[A-Z0-9]{3}$/.test(a) && sets[s.id]) sets[s.id][2] = a;
+}
 for (const s of [...(setsCn ?? []), ...(setsTw ?? []), ...setsJa]) setsAsien[s.id] = [s.name, s.cardCount?.official ?? 0];
 const west = new Map();
 for (const [liste, sprache] of [[en, 'en'], [de, 'de']]) for (const k of liste) {
@@ -57,6 +62,11 @@ for (const [liste, sprache] of [[en, 'en'], [de, 'de']]) for (const k of liste) 
 /* ---------- Asiatische Karten: eine je Nummer, Japanisch und Chinesisch zusammen ---------- */
 const ohneLeer = (s) => s.replace(/\s/g, '');
 const stamm = (s) => ohneLeer(s).replace(/(VSTAR|VMAX|V-UNION|BREAK|LV\.X|EX|GX|ex|V|☆)$/, '');
+// Neuen Sets fehlt oft die Pokédex-Nummer: aus älteren Karten mit demselben Namen ergänzen
+const dexEn = new Map();
+const kern = (n) => n.replace(/^(Mega|Galarian|Alolan|Hisuian|Paldean|Radiant|Shining|.+'s) /, '').replace(/ (ex|EX|GX|V|VMAX|VSTAR|BREAK|LV\.X|δ|☆)$/, '').replace(/-(EX|GX)$/, '');
+for (const k of en) if (k.dexId?.length === 1) dexEn.set(kern(k.name), k.dexId);
+for (const k of en) if (!k.dexId?.length && k.hp && dexEn.has(kern(k.name))) k.dexId = dexEn.get(kern(k.name));
 const dexVon = new Map();                   // Name -> Pokédex-Nummer, wo sie fehlt
 for (const k of [...ja, ...tw, ...cn]) if (k.dexId?.length) dexVon.set(stamm(k.name), k.dexId);
 const deutsch = new Map();                  // Pokédex-Nummer -> deutscher Name
@@ -159,6 +169,27 @@ async function arbeiter() {
 await Promise.all(Array.from({ length: 24 }, arbeiter));
 if (vektoren.size < alt.size * 0.95) throw new Error(`Nur ${vektoren.size} statt ${alt.size} Bilder, Abbruch.`);
 
+// Auf dem Bildserver liegen einzelne japanische Bilder unter der falschen Nummer (etwa M1S ab 56).
+// Zeigen in einem Set viele Bilder etwas anderes als die westliche Zwillingskarte, gilt deren Bild.
+const gleichBild = (a, b) => { const x = datenbank(Int8Array.from([...vektoren.get(a), ...vektoren.get(b)])); return verwandt(x, 0, 1); };
+const geprueft = new Map();                  // Set -> [Nummer, Bild stimmt]
+for (const k of asien.values()) {
+  const zwillinge = k.west.map((id) => west.get(id)?.quelle).filter(Boolean);
+  if (!k.quelle || !zwillinge.length || !/^(SV|SM|S|M)\d/.test(k.set)) continue;
+  geprueft.set(k.set, [...(geprueft.get(k.set) ?? []), [+k.nr, Math.max(...zwillinge.map((q) => gleichBild(k.quelle, q))) >= 0.6]]);
+}
+let verworfen = 0;
+const weg = (k) => { vektoren.delete(k.quelle); k.quelle = undefined; verworfen++; };
+for (const [set, l] of geprueft) {
+  l.sort((a, b) => a[0] - b[0]);
+  if (l.filter((e) => !e[1]).length <= 0.15 * l.length) continue;      // Einzelfälle: eher ist der Zwilling falsch zugeordnet
+  // Ab wo ist die Reihe verrutscht? Dort stimmt die Mehrheit nicht mehr
+  const i = l.findIndex((e, n) => !e[1] && l.slice(n).filter((x) => !x[1]).length > 0.6 * (l.length - n));
+  if (i < 0) continue;
+  const ab = (l[i - 1]?.[0] ?? 0) + 1;
+  console.log(`${set}: Bilder ab Nummer ${ab} falsch zugeordnet`);
+  for (const k of asien.values()) if (k.set === set && k.quelle && +k.nr >= ab) weg(k);
+}
 for (const [id, b] of Object.entries(eigene)) {
   const k = west.get(id) ?? asien.get(id);
   if (!k || k.quelle) continue;             // inzwischen gibt es ein richtiges Bild
@@ -186,9 +217,9 @@ await writeFile(new URL('karten.json', ziel), JSON.stringify({
   version: VERSION, stand: createHash('sha256').update(bin).digest('hex').slice(0, 12), quellen,
   sets: benutzt(sets, new Set(westRaus.map((k) => k[1]))), setsAsien: benutzt(setsAsien, new Set(asienRaus.map((k) => k[1]))),
   // Sets auf vereinfachtem Chinesisch: TCGdex kennt nur die Namen, nicht die Karten
-  setsCn: Object.fromEntries((setsCn ?? []).filter((s) => /c$/i.test(s.id)).map((s) => [s.id, s.name])),
+  setsCn: Object.fromEntries((setsCn ?? []).filter((s) => /c$/i.test(s.id)).map((s) => [s.id, [s.name, s.cardCount?.official ?? 0]])),
   karten: westRaus, asien: asienRaus,
 }));
 const mit = (l) => `${l.length}, davon erkennbar ${l.filter((k) => k[6].length).length}`;
-console.log(`Westlich ${mit(westRaus)}. Asiatisch ${mit(asienRaus)}. ${neu} neue Bilder, ${erraten} über nachgebaute Adressen, ${fehlt} ohne Datei, ${fehler.length} Fehler`);
+console.log(`Westlich ${mit(westRaus)}. Asiatisch ${mit(asienRaus)}. ${neu} neue Bilder, ${erraten} über nachgebaute Adressen, ${verworfen} falsche Bilder verworfen, ${fehlt} ohne Datei, ${fehler.length} Fehler`);
 fehler.slice(0, 10).forEach((f) => console.log('  ' + f));

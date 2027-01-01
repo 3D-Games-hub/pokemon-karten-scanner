@@ -1,5 +1,6 @@
 import { euro, karteLaden, neuLaden } from './preise.js';
 import { FREMD } from './erkennung.js';
+import { etiketten } from './lesen.js';
 import * as speicher from './speicher.js';
 import { stueck } from './verkauf.js';
 import { verkaufZeigen } from './verkaufsblatt.js';
@@ -12,6 +13,8 @@ const SPRACHEN = { de: 'Deutsch', en: 'Englisch', fr: 'Französisch', it: 'Itali
 const ZUSTAENDE = { MT: 'Mint', NM: 'Near Mint', EX: 'Excellent', GD: 'Good', LP: 'Light Played', PL: 'Played', PO: 'Poor' };
 // Ab hier gilt eine Erkennung als sicher (ermittelt mit test/erkennung.mjs)
 const SICHER = 0.72, ABSTAND = 0.08;
+// Abgelesene Nummer: Mindestwahrscheinlichkeit und Anteil gegenüber allen anderen bekannten Zeilen
+const LESBAR = 1e-4, KLAR = 0.004, EINDEUTIG = 0.75;
 // Bei Schatten und Glanz reicht weniger, wenn es mehrere Bilder lang so bleibt
 const RUHIG = 0.55, RUHIG_ABSTAND = 0.09;
 
@@ -23,10 +26,10 @@ function melden(t) {
 }
 
 /* ---------- Kartendaten ---------- */
-let karten = [], bereit = false, quellen = [], anVektor = [], istAsien = [], setsCn = {};   // anVektor: Merkmal -> Karten
+let karten = [], bereit = false, quellen = [], anVektor = [], istAsien = [], setsCn = {}, zeilen = [], nachId = new Map();   // zeilen: was unten links auf bekannten Karten steht   // anVektor: Merkmal -> Karten
 const karte = (i) => karten[i];
 function einordnen(d) {
-  quellen = d.quellen; setsCn = d.setsCn ?? {};
+  quellen = d.quellen; setsCn = Object.fromEntries(Object.entries(d.setsCn ?? {}).map(([id, s]) => [id, s[0]]));
   istAsien = quellen.map((q) => /^(ja|zh-tw|zh-cn)\//.test(q));
   const lesen = (asien) => ([id, set, nr, name, zweit, bild, merkmale, rest, geliehen]) => {
     const zh = asien && rest;      // westlich steht hier die aufgedruckte Nummer, falls sie abweicht
@@ -34,6 +37,9 @@ function einordnen(d) {
     return { id: asien ? 'ja:' + id : id, asien, set, nr, name, en: [zweit, zh].filter(Boolean).join(' '), ja: asien && !!zweit, zh: asien && !!zh, bild, merkmale, gedruckt: !asien && rest, geliehen: asien ? !merkmale.some((v) => istAsien[v]) : !!geliehen, setName: asien ? [set, s?.[0]].filter(Boolean).join(' ') : s?.[0] ?? set, von: s?.[1] };
   };
   karten = [...d.karten.map(lesen(false)), ...d.asien.map(lesen(true))];
+  nachId = new Map(karten.map((k) => [k.id, k]));
+  const ost = new Set(d.asien.map((k) => k[0]));
+  zeilen = etiketten(d).map(([text, id, sprache, set]) => ({ text, id: id && (ost.has(id) ? 'ja:' + id : id), sprache, set }));
   anVektor = quellen.map(() => []);
   karten.forEach((k, i) => { k.i = i; k.merkmale.forEach((v) => anVektor[v].push(k)); });
 }
@@ -58,7 +64,7 @@ async function datenLaden() {
   const d = await a.json();
   einordnen(d);
   const masken = Object.fromEntries(['west', 'ja', 'zh'].map((m) => [m, Uint8Array.from(anVektor, (l) => m === 'zh' || l.some(MODI[m]))]));   // vereinfachtes Chinesisch hat keine eigenen Bilder
-  await fragen({ art: 'laden', url: new URL(`daten/merkmale.bin?v=${d.stand}`, document.baseURI).href, anzahl: d.quellen.length, masken, version: d.version });
+  await fragen({ art: 'laden', url: new URL(`daten/merkmale.bin?v=${d.stand}`, document.baseURI).href, anzahl: d.quellen.length, masken, version: d.version, leser: new URL('daten/leser.bin', document.baseURI).href, zeilen: zeilen.map((z) => z.text) });
   bereit = true;
 }
 
@@ -89,16 +95,28 @@ async function umstellen(key, aend) {
   sammlung.delete(key); sammlung.set(neu.key, neu);
   return neu;
 }
+const eigeneKarte = (e) => e.id.startsWith('eigen:');      // steht nicht in den Kartendaten
 async function preisHolen(key) {
   const e = sammlung.get(key); if (!e) return null;
+  if (eigeneKarte(e)) return e;
   const { ausfuehrungen: l } = await karteLaden(e.id);
   const jetzt = sammlung.get(key); if (!jetzt) return null;      // inzwischen entfernt
   const v = l.find((a) => a.id === jetzt.variante) ?? (jetzt.variante === '?' ? l[0] : null);
   return umstellen(key, v ? { variante: v.id, varianteName: v.name, preis: preisFuer(jetzt, v), geprueft: Date.now() } : { geprueft: Date.now() });
 }
 let aktualisiert = false;
+/** Einträge, deren Sprache nicht zur Ausgabe passt, umstellen, wenn es nur eine passende gibt */
+async function ausgabenAngleichen() {
+  if (!bereit) return;
+  for (const e of [...sammlung.values()].filter(passtNicht)) {
+    const l = await andereAusgaben(e, e.sprache, true).catch(() => []);
+    if (l.length === 1 && sammlung.get(e.key) === e) await umstellen(e.key, { ...angaben(l[0]), variante: '?', varianteName: '', preis: null, eigen: null, geprueft: 0 });
+  }
+}
 /** Beim Öffnen nur ältere Preise; mit alle = true (Knopf) jede Karte neu abfragen */
 async function preiseAuffrischen(alle = false) {
+  if (aktualisiert) return;
+  await ausgabenAngleichen();
   if (aktualisiert) return;
   const faellig = [...sammlung.values()].filter((e) => alle || !(Date.now() - e.geprueft < 20 * 36e5)).map((e) => e.key);
   if (!faellig.length) return;
@@ -123,7 +141,7 @@ async function preiseAuffrischen(alle = false) {
 // Vorgabe für die nächsten Scans; asiatische Karten bringen ihre Sprache selbst mit
 const spracheMerken = (s) => { if (!istAsiatisch(s)) merken('sprache', s); };
 const neuerEintrag = (k) => {
-  const e = { id: k.id, set: k.set, setName: k.setName, nr: nummer(k), name: k.name, en: k.en, asien: k.asien, bild: k.bild, variante: '?', varianteName: '', sprache: !k.asien ? k.sprache ?? gemerkt('sprache', 'de') : modus === 'zh' || !k.ja ? 'zh' : 'ja', zustand: gemerkt('zustand', 'NM'), preis: null, geprueft: 0 };
+  const e = { id: k.id, set: k.set, setName: k.setName, nr: nummer(k), name: k.name, en: k.en, asien: k.asien, bild: k.bild, variante: '?', varianteName: '', sprache: k.sprache ? k.sprache : !k.asien ? gemerkt('sprache', 'de') : modus === 'zh' || !k.ja ? 'zh' : 'ja', zustand: gemerkt('zustand', 'NM'), preis: null, geprueft: 0 };
   e.key = speicher.schluessel(e);
   return e;
 };
@@ -135,12 +153,15 @@ const passtNicht = (e) => istAsiatisch(e.sprache) !== !!e.asien && !e.fremd;
 const preisFuer = (e, v) => (e.fremd ? null : v.preis);
 
 /** Karten der anderen Sprachgruppe mit demselben Motiv */
-async function andereAusgaben(e, sprache) {
+const stamm = (n) => n.replace(/[- ](ex|GX|V|VMAX|VSTAR)$/i, '');
+async function andereAusgaben(e, sprache, nurMotiv) {
   const k = karten.find((x) => x.id === e.id);
-  if (!bereit || !k?.merkmale.length) return [];
-  const { liste } = await fragen({ art: 'verwandte', von: k.merkmale });
+  if (!bereit || !k) return [];
+  const { liste } = k.merkmale.length ? await fragen({ art: 'verwandte', von: k.merkmale }) : { liste: [] };
   const gruppe = MODI[sprache === 'zh' ? 'zh' : istAsiatisch(sprache) ? 'ja' : 'west'];
   const l = [...new Map(liste.flatMap((i) => anVektor[i]).filter(gruppe).map((x) => [x.id, x])).values()];
+  // Ohne passendes Motiv alle Karten dieses Pokémon anbieten, neue Sets zuerst
+  if (!l.length) return nurMotiv ? [] : karten.filter((x) => gruppe(x) && stamm(x.name) === stamm(k.name)).reverse().slice(0, 40);
   const gleicherName = l.filter((x) => x.name === k.name);
   // Ausgaben mit eigenem Bild sind gesichert, die übrigen nur über das Motiv zugeordnet
   return (gleicherName.length ? gleicherName : l).sort((a, b) => a.geliehen - b.geliehen).slice(0, 20);
@@ -158,13 +179,18 @@ function ausgabeWaehlen(liste, sprache, cn) {
     $('#blattinhalt .treffer').onclick = (ev) => { const b = ev.target.closest('button'); if (b) ende(b.dataset.i === 'cn' ? CN : karte(+b.dataset.i)); };
   });
 }
-/** Karten auf vereinfachtem Chinesisch kennt TCGdex nicht: Set und Nummer von der Karte abfragen. null = abgebrochen */
-function cnFragen(k) {
+/**
+ * Karte, die in den Kartendaten fehlt, etwa auf vereinfachtem Chinesisch: Set und Nummer
+ * von Hand, vorbelegt mit dem Abgelesenen. k = bekannte Ausgabe mit demselben Bild oder null
+ */
+const cnEintrag = (c, sprache = 'zh') => ({ sprache, fremd: true, ...c, preis: null, geprueft: Date.now() });
+function cnFragen(k, vor) {
   return new Promise((ja) => {
-    const zuletzt = gemerkt('cnset', 'CSV3C');
-    blattZeigen(`<div class="kopf"><div><h2>${esc(k.name)}</h2><p class="neben">Vereinfachtes Chinesisch. Kürzel und Nummer stehen unten links auf der Karte.</p></div><button data-zu>Abbrechen</button></div>
-      <form id="cn"><div class="felder"><label>Set<select id="cn-set">${Object.entries(setsCn).reverse().map(([id, n]) => `<option value="${esc(id)}"${id === zuletzt ? ' selected' : ''}>${esc(id)} ${esc(n)}</option>`).join('')}<option value="">Anderes Set</option></select></label>
-      <label>Nummer<input id="cn-nr" inputmode="text" autocomplete="off" required maxlength="12" placeholder="z. B. 138/130"></label></div>
+    const zuletzt = vor?.set ?? gemerkt('cnset', 'CSV3C'), sets = vor && !setsCn[vor.set] ? { ...setsCn, [vor.set]: vor.setName } : setsCn;
+    blattZeigen(`<div class="kopf"><div><h2>${esc(k?.name ?? 'Neue Karte')}</h2><p class="neben">${k ? 'Vereinfachtes Chinesisch.' : 'Diese Karte fehlt in den Kartendaten.'} Kürzel und Nummer stehen unten links auf der Karte.</p></div><button data-zu>Abbrechen</button></div>
+      <form id="cn"><div class="felder">${k ? '' : `<label>Name<input id="cn-name" autocomplete="off" required maxlength="60"></label><label>Sprache<select id="cn-spr">${['zh', 'ja', 'ko'].map((c) => `<option value="${c}">${SPRACHEN[c]}</option>`).join('')}</select></label>`}
+      <label>Set<select id="cn-set">${Object.entries(sets).reverse().map(([id, n]) => `<option value="${esc(id)}"${id === zuletzt ? ' selected' : ''}>${esc(n.startsWith('Promo ') ? n : `${id} ${n}`)}</option>`).join('')}<option value="">Anderes Set</option></select></label>
+      <label>Nummer<input id="cn-nr" inputmode="text" autocomplete="off" required maxlength="14" placeholder="z. B. 138/130" value="${esc(vor?.nr ?? '')}"></label></div>
       <p class="neben">Für diese Karten ist kein Cardmarket-Preis hinterlegt. Du kannst danach unter „Details“ einen eigenen eintragen.</p>
       <div class="zeile"><button class="haupt">Speichern</button></div></form>`);
     let fertig = false;
@@ -173,9 +199,10 @@ function cnFragen(k) {
     blatt.addEventListener('close', zu);
     $('#cn').onsubmit = (ev) => {
       ev.preventDefault();
-      const set = $('#cn-set').value, nr = $('#cn-nr').value.trim(); if (!nr) return;
-      if (set) merken('cnset', set);
-      ende({ sprache: 'zh', fremd: true, set, setName: set ? `${set} ${setsCn[set]}` : 'Vereinfachtes Chinesisch', nr, preis: null, geprueft: Date.now() });
+      const set = $('#cn-set').value, nr = $('#cn-nr').value.trim(), name = k ? '' : $('#cn-name').value.trim(); if (!nr || !(k || name)) return;
+      if (setsCn[set]) merken('cnset', set);
+      const a = cnEintrag({ set, setName: set ? (setsCn[set] ? `${set} ${setsCn[set]}` : sets[set]) : 'Ohne Setangabe', nr }, k ? 'zh' : $('#cn-spr').value);
+      ende(k ? a : { ...a, name, id: `eigen:${set}-${nr}` });
     };
   });
 }
@@ -218,10 +245,10 @@ let aktuell = null;          // Schlüssel der zuletzt gespeicherten Karte
 function leer(t) { aktuell = null; $('#ergebnis').innerHTML = `<p class="leer">${esc(t)}</p>`; }
 
 /** Karte auf vereinfachtem Chinesisch speichern; k ist die bekannte Ausgabe mit demselben Bild */
-async function cnUebernehmen(k) {
-  const a = await cnFragen(k);
+async function cnUebernehmen(k, vor) {
+  const a = await cnFragen(k, vor);
   if (!a) { leer('Nichts gespeichert. Nächste Karte in den Rahmen halten.'); return; }
-  await uebernehmen(k, a); if (blatt.open) blatt.close();
+  await uebernehmen(k ?? { id: a.id, name: a.name, en: '', asien: true, ja: a.sprache === 'ja', bild: '', set: a.set, setName: a.setName, nr: a.nr, merkmale: [] }, a); if (blatt.open) blatt.close();
 }
 async function uebernehmen(k, zusatz = {}) {
   merken('zuletzt', k.asien ? 'asien' : 'west');
@@ -230,7 +257,7 @@ async function uebernehmen(k, zusatz = {}) {
     let v = null;
     fundZeigen(e, 'Preis wird geladen …');
     try {
-      const { ausfuehrungen: l } = await karteLaden(k.id);
+      const { ausfuehrungen: l } = eigeneKarte(k) ? { ausfuehrungen: [{ id: 'normal', name: 'Normal', preis: null }] } : await karteLaden(k.id);
       v = e.fremd ? null : l;
       Object.assign(e, { variante: l[0].id, varianteName: l[0].name, preis: preisFuer(e, l[0]), geprueft: Date.now() });
       e.key = speicher.schluessel(e);
@@ -327,6 +354,39 @@ function ausschnitt(quelle, x, y, b) {
   const d = lk.getImageData(0, 0, leinwand.width, leinwand.height);
   return fragen({ art: 'erkennen', maske: modus, bild: { data: d.data, width: d.width, height: d.height }, rahmen: { x: l, y: l, b: RB, h: RH } }, [d.data.buffer]);
 }
+/** Scharfes Bild des Kartenbereichs zum Ablesen; ohne Ausschnitt das ganze Foto */
+const scharf = document.createElement('canvas'), sk = scharf.getContext('2d', { willReadFrequently: true });
+function scharfesBild(quelle, x, y, b) {
+  const B = Math.min(760, Math.max(440, b)), f = B / b, l = B * 0.16, h = B * 88 / 63;
+  scharf.width = Math.round(B + 2 * l); scharf.height = Math.round(h + 2 * l);
+  sk.imageSmoothingQuality = 'high'; sk.fillStyle = '#808080'; sk.fillRect(0, 0, scharf.width, scharf.height);
+  sk.setTransform(f, 0, 0, f, l - x * f, l - y * f); sk.drawImage(quelle, 0, 0); sk.setTransform(1, 0, 0, 1, 0, 0);
+  const d = sk.getImageData(0, 0, scharf.width, scharf.height);
+  return { bild: { data: d.data, width: d.width, height: d.height }, rahmen: { x: l, y: l, b: B, h } };
+}
+const videoScharf = () => {
+  const w = video.videoWidth, h = video.videoHeight, m = Math.max(rahmen.W / w, rahmen.H / h);
+  return scharfesBild(video, (rahmen.x - (rahmen.W - w * m) / 2) / m, (rahmen.y - (rahmen.H - h * m) / 2) / m, rahmen.b / m);
+};
+/** Kürzel und Nummer ablesen: wahrscheinlichste bekannte Zeilen, beste zuerst. i = bekanntes Motiv */
+async function ablesen(aufnahme, i = null) {
+  const { liste } = await fragen({ art: 'lesen', ...aufnahme, i }, [aufnahme.bild.data.buffer]);
+  // dieselbe Zeile kann auf Karten aus mehreren Sets stehen, etwa 136/189
+  return liste.flatMap((l) => zeilen.filter((z) => z.text === zeilen[l.i].text).map((z) => ({ ...z, p: l.p })));
+}
+/** Anteil der besten Zeile; andere Sprachen derselben Karte zählen nicht dagegen */
+function anteil(liste) {
+  const a = liste[0], texte = new Map();
+  for (const l of liste) if (l.text === a.text || !a.id || l.id !== a.id) texte.set(l.text, l.p);
+  return a.p / [...texte.values()].reduce((s, p) => s + p, 0);
+}
+/** Steht für sich allein fest, welche Karte es ist? Dieselbe Zeile kann es in mehreren Sets geben */
+function eindeutig(liste) {
+  const [a] = liste; if (!a || a.p < KLAR) return null;
+  if (liste.filter((l) => l.text === a.text).length > 1 || anteil(liste) < EINDEUTIG) return null;
+  if (!a.id) return { ...a, cn: { set: a.set, setName: setsCn[a.set] ? `${a.set} ${setsCn[a.set]}` : `Promo ${a.set}`, nr: a.text.split(' ')[1] } };
+  return { ...a, k: nachId.get(a.id) };
+}
 /** Aus Bildtreffern Karten machen: Sprache entscheiden, Auflagen mit gleichem Motiv sammeln */
 function bewerten(treffer) {
   const top = treffer[0], fremd = treffer.find((e) => !e.gleich), abstand = fremd ? top.s - fremd.s : 1;
@@ -363,6 +423,14 @@ async function schleife() {
     await new Promise((r) => setTimeout(r, Math.max(120, 330 - (performance.now() - start))));
   }
 }
+let gelesen = null, zuletztGelesen = null, leerGelesen = 0;
+/** Karte nur nach der abgelesenen Zeile speichern */
+async function gelesenAnnehmen(r, e) {
+  zuletztGelesen = r.id ?? r.text; leerGelesen = 0; letzte = e?.vorschlaege ?? [];
+  navigator.vibrate?.(40);
+  if (r.cn) await cnUebernehmen(null, r.cn);
+  else await uebernehmen({ ...r.k, sprache: r.sprache });
+}
 async function bildPruefen(treffer) {
   if (!aktiv || fotoLaeuft || $('#scannen').hidden) return;
   const e = bewerten(treffer), bekannt = treffer.some((t) => t.gleich && gesperrt.has(t.i));
@@ -372,8 +440,18 @@ async function bildPruefen(treffer) {
   if (!e.sicher && !e.ruhig) {
     verdacht = null; reihe = 0;
     if (++ohne === 3) gesperrt = new Set();
+    // Kein Bild zum Vergleichen oder zu viel Glanz: Kürzel und Nummer ablesen
+    if (ohne % 2 === 0) {
+      const r = await ablesen(videoScharf()).then(eindeutig).catch(() => null), gut = !!r, wer = r && (r.id ?? r.text);
+      if (!aktiv || fotoLaeuft || $('#scannen').hidden) return;
+      if (gut && wer === zuletztGelesen) { leerGelesen = 0; unsicher = 0; $('#rahmen').classList.add('treffer'); hinweis('Erfasst. Nächste Karte in den Rahmen halten'); return; }
+      if (gut && wer === gelesen) { gelesen = null; await gelesenAnnehmen(r, e); return; }
+      if (gut) { gelesen = wer; unsicher = 0; hinweis('Kurz stillhalten …'); return; }
+      gelesen = null; if (++leerGelesen > 2) zuletztGelesen = null;
+    }
     // Karte liegt offenbar ruhig da, bleibt aber unklar: Vorschläge anbieten
     unsicher = e.s > 0.5 && e.abstand > 0.03 && ohne > 2 ? unsicher + 1 : 0;
+    if (zuletztGelesen) return;              // liegt noch da
     hinweis(unsicher > 3 ? 'Karte leicht kippen, damit nichts spiegelt' : 'Karte in den Rahmen halten');
     if (unsicher === 7) auswahlZeigen(e.vorschlaege, 'Nicht ganz sicher. Ist es eine davon?', modus === 'zh' ? anVektor[treffer[0].i][0] : null);
     return;
@@ -383,7 +461,7 @@ async function bildPruefen(treffer) {
   reihe = (gleich ? reihe : 0) + (e.sicher ? 2 : 1); verdacht = treffer[0].i;
   if (reihe < 4) { hinweis('Kurz stillhalten …'); return; }
   verdacht = null; reihe = 0;
-  await annehmen(e, treffer);
+  await annehmen(e, treffer, videoScharf());
 }
 /** Kartenbild als Bildpunkte; Ergebnis wird für die Sitzung behalten */
 const vorlagen = new Map();
@@ -459,9 +537,29 @@ function schriftPruefen(e) {
   if (!asiatisch.length) return e;          // das Motiv gibt es nur westlich
   return { ...e, schrift: true, auflagen: [...new Map([...asiatisch, ...e.auflagen].map((k) => [k.id, k])).values()], cn: eigen(alle)[0] };
 }
-async function annehmen(grob, treffer) {
+/** Entscheidet die abgelesene Nummer, welche Ausgabe es ist? */
+async function nachNummer(e, liste) {
+  const alle = [...new Map(e.gleiche.flatMap((t) => anVektor[t.i]).map((k) => [k.id, k])).values()], ids = new Set(alle.map((k) => k.id));
+  const cn = (r) => ({ k: alle.sort((a, b) => a.geliehen - b.geliehen || a.asien - b.asien)[0], zusatz: cnEintrag({ set: r.set, setName: `${r.set} ${setsCn[r.set]}`, nr: r.text.split(' ')[1] }) });
+  const r = eindeutig(liste);
+  if (r?.cn && setsCn[r.set] && alle.some((k) => k.asien)) return cn(r);
+  // Nur Zeilen von Karten mit diesem Motiv, dazu vereinfachtes Chinesisch
+  const im = liste.filter((l) => (l.id ? ids.has(l.id) : setsCn[l.set] && alle.some((k) => k.asien)));
+  const a = im[0];
+  let k = null, sprache;
+  if (a && a.p >= LESBAR && anteil(im) >= EINDEUTIG && im.filter((l) => l.text === a.text).length === 1) {
+    if (!a.id) return cn(a);
+    k = nachId.get(a.id); sprache = a.sprache;
+  } else if (r?.k && (!r.k.merkmale.length || r.k.geliehen || e.s < SICHER)) { k = r.k; sprache = r.sprache; }   // ohne eigenes Bild kann das Motiv nicht treffen
+  if (!k) return null;
+  sprache ??= (await verfeinern(e).catch(() => e)).auflagen.find((x) => x.id === k.id)?.sprache;
+  return { k: { ...k, sprache } };
+}
+async function annehmen(grob, treffer, aufnahme) {
   gesperrt = new Set(treffer.filter((t) => t.gleich).map((t) => t.i));
   navigator.vibrate?.(40);
+  const klar = await ablesen(aufnahme, treffer[0].i).then((r) => nachNummer(grob, r)).catch((f) => { console.warn('Ablesen', f); return null; });
+  if (klar) { letzte = grob.vorschlaege; await uebernehmen(klar.k, klar.zusatz); return; }
   const e = await verfeinern(grob).catch((f) => { console.warn('Feinvergleich', f); return grob; }).then(jubilaeumPruefen).then(schriftPruefen);
   letzte = e.vorschlaege;
   if (e.schrift) {
@@ -476,7 +574,7 @@ async function kameraAn() {
   $('#start').hidden = true;
   if (!navigator.mediaDevices?.getUserMedia) { hinweis('Dieser Browser gibt die Kamera nicht frei. „Foto wählen“ geht trotzdem.'); return; }
   try {
-    strom = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    strom = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } } });
     if ($('#scannen').hidden) { kameraAus(); return; }          // inzwischen verlassen
     video.srcObject = strom; await video.play();
     const spur = strom.getVideoTracks()[0];
@@ -518,7 +616,14 @@ $('#foto').onchange = async (ev) => {
     const p = lk.getImageData(0, 0, leinwand.width, leinwand.height);
     const { treffer } = await fragen({ art: 'erkennen', maske: modus, bild: { data: p.data, width: p.width, height: p.height } }, [p.data.buffer]);
     const e = bewerten(treffer);
-    if (e.sicher || e.ruhig) await annehmen(e, treffer); else auswahlZeigen(e.vorschlaege, 'Nicht ganz sicher. Ist es eine davon?', modus === 'zh' ? anVektor[treffer[0].i][0] : null);
+    const q = treffer[0].q.map((x) => x / f), qb = (q[2] - q[0] + q[4] - q[6]) / 2, qh = qb * 88 / 63;
+    const nah = () => scharfesBild(b, (q[0] + q[2] + q[4] + q[6]) / 4 - qb / 2, (q[1] + q[3] + q[5] + q[7]) / 4 - qh / 2, qb);
+    if (e.sicher || e.ruhig) { await annehmen(e, treffer, nah()); return; }
+    const g = Math.min(1, 2400 / Math.max(b.naturalWidth, b.naturalHeight));
+    scharf.width = Math.round(b.naturalWidth * g); scharf.height = Math.round(b.naturalHeight * g); sk.drawImage(b, 0, 0, scharf.width, scharf.height);
+    const ganz = sk.getImageData(0, 0, scharf.width, scharf.height);
+    const r = await ablesen({ bild: { data: ganz.data, width: ganz.width, height: ganz.height } }).then(eindeutig).catch(() => null);
+    if (r) await gelesenAnnehmen(r, e); else auswahlZeigen(e.vorschlaege, 'Nicht ganz sicher. Ist es eine davon?', modus === 'zh' ? anVektor[treffer[0].i][0] : null);
   } catch { melden('Das Foto konnte nicht gelesen werden'); } finally { URL.revokeObjectURL(url); fotoLaeuft = false; }
 };
 
@@ -541,6 +646,7 @@ blatt.onclose = () => {
 const kopf = (t, u = '') => `<div class="kopf"><div><h2>${t}</h2>${u}</div><button data-zu>Fertig</button></div>`;
 
 const englisch = (e) => (e.asien ? e.name : e.en || e.name);
+const gefragt = new Set();
 async function detail(key, liste) {
   const e = sammlung.get(key); if (!e) { blatt.close(); return; }
   const opt = (o, w) => Object.entries(o).map(([k, n]) => `<option value="${esc(k)}"${k === w ? ' selected' : ''}>${esc(n)}</option>`).join('');
@@ -571,6 +677,8 @@ async function detail(key, liste) {
     if (blatt.open) detail(n.key); else if (!$('#sammlung').hidden) sammlungZeigen();
   };
   $('#d-spr').onchange = (x) => wechseln(x.target.value);
+  // Sprache und Ausgabe passen nicht zusammen: gleich nach der richtigen Ausgabe suchen
+  if (passtNicht(e) && bereit && !gefragt.has(key)) { gefragt.add(key); wechseln(e.sprache); return; }
   if ($('#d-passt')) $('#d-passt').onclick = () => wechseln(e.sprache);
   $('#d-zus').onchange = (x) => { merken('zustand', x.target.value); aendern({ zustand: x.target.value }); };
   $('#d-var').onchange = (x) => { const v = liste?.find((a) => a.id === x.target.value); if (v) aendern({ variante: v.id, varianteName: v.name, preis: preisFuer(e, v), geprueft: Date.now() }); };
@@ -682,13 +790,24 @@ function sammlungZeigen() {
   const ord = {
     neu: (x, y) => y.neu - x.neu, wert: (x, y) => wert(y) - wert(x), name: (x, y) => x.name.localeCompare(y.name, 'de'),
     set: (x, y) => x.setName.localeCompare(y.setName, 'de') || x.nr.localeCompare(y.nr, 'de', { numeric: true }),
-  }[$('#sortierung').value];
-  const l = a.filter((e) => glatt(`${e.name} ${e.en} ${e.setName} ${e.nr}`).includes(w)).sort(ord);
-  $('#liste').innerHTML = l.map((e) => `<li><button data-key="${esc(e.key)}"><img loading="lazy" src="${esc(bildUrl(e.bild))}" alt="">${e.menge > 1 ? `<em>${e.menge}×</em>` : ''}<b>${esc(preisText(e))}</b><span>${esc(e.name)}</span><span>${esc(e.setName)}, ${esc(e.nr)}</span></button></li>`).join('')
+  };
+  const nachSet = ord.set, reihe = Object.keys(SPRACHEN), art = $('#sortierung').value;
+  ord.sprache = (x, y) => reihe.indexOf(x.sprache) - reihe.indexOf(y.sprache) || nachSet(x, y);
+  const l = a.filter((e) => glatt(`${e.name} ${e.en} ${e.setName} ${e.nr}`).includes(w)).sort(ord[art]);
+  merken('sortierung', art);
+  // Überschriften je Sprache und Set mit Anzahl und Wert
+  const summe = (f) => { const g = l.filter(f), n = g.reduce((s, e) => s + e.menge, 0); return `<small>${n} ${n === 1 ? 'Karte' : 'Karten'}, ${euro(g.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0))}</small>`; };
+  const titel = (e, v) => {
+    const neu = art === 'sprache' && e.sprache !== v?.sprache;
+    return (neu ? `<li class="sprache"><h2>${esc(SPRACHEN[e.sprache])}</h2>${summe((x) => x.sprache === e.sprache)}</li>` : '')
+      + (['sprache', 'set'].includes(art) && (neu || e.setName !== v?.setName) ? `<li class="set"><h3>${esc(e.setName)}</h3>${summe((x) => x.setName === e.setName && (art === 'set' || x.sprache === e.sprache))}</li>` : '');
+  };
+  $('#liste').innerHTML = l.map((e, i) => `${titel(e, l[i - 1])}<li><button data-key="${esc(e.key)}"><img loading="lazy" src="${esc(bildUrl(e.bild))}" alt="">${e.menge > 1 ? `<em>${e.menge}×</em>` : ''}<b>${esc(preisText(e))}</b><span>${esc(e.name)}</span><span>${esc(e.setName)}, ${esc(e.nr)}</span></button></li>`).join('')
     || `<li class="leer">${a.length ? 'Keine Karte passt zur Suche.' : 'Scanne deine erste Karte, sie erscheint dann hier.'}</li>`;
 }
 $('#liste').onclick = (e) => { const b = e.target.closest('button'); if (b) detail(b.dataset.key); };
 $('#filtertext').oninput = sammlungZeigen;
+$('#sortierung').value = gemerkt('sortierung', 'neu'); if (!$('#sortierung').value) $('#sortierung').value = 'neu';
 $('#sortierung').onchange = sammlungZeigen;
 $('#auffrischen').onclick = () => preiseAuffrischen(true);
 

@@ -268,6 +268,39 @@ export function erkennen(bild, rahmen, db, maske = null, anzahl = 12) {
   return aus.sort((a, c) => c.s - a.s);
 }
 
+/** Bild verkleinern (Flächenmittel) */
+export function schrumpfen(bild, f) {
+  const { data, width: w, height: h } = bild, W = Math.round(w * f), HH = Math.round(h * f), d = new Uint8ClampedArray(W * HH * 4);
+  for (let y = 0; y < HH; y++) for (let x = 0; x < W; x++) {
+    const x0 = x / f | 0, x1 = Math.max(x0 + 1, Math.min(w, (x + 1) / f | 0)), y0 = y / f | 0, y1 = Math.max(y0 + 1, Math.min(h, (y + 1) / f | 0));
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const o = (j * w + i) * 4; r += data[o]; g += data[o + 1]; b += data[o + 2]; n++; }
+    const o = (y * W + x) * 4; d[o] = r / n; d[o + 1] = g / n; d[o + 2] = b / n; d[o + 3] = 255;
+  }
+  return { data: d, width: W, height: HH };
+}
+/** Wo liegt die Karte genau? Mit bekanntem Motiv i eingepasst, sonst die deutlichsten Vierecke */
+export function lagen(bild, rahmen, db, i = null, anzahl = 2) {
+  const { x, y, b, h } = rahmen;
+  if (i === null) return kanten(bild, rahmen).slice(0, anzahl);
+  const f = new Float32Array(DIM); let best = { s: -1 };
+  for (const q of [rechteck(x, y, b, h), ...kanten(bild, rahmen)]) { const s = aehnlich(db, i, merkmale(bild, q, f)); if (s > best.s) best = { s, q }; }
+  return [einpassen(bild, db, i, best.q, best.s, b, 0.003).q];
+}
+/** Kartenumrisse rund um die Bildmitte, in der Reihenfolge, in der sich das Prüfen lohnt */
+export function umrisse(bild, anzahl) {
+  const { width: w, height: h } = bild, voll = Math.min(w, h * 63 / 88), wahl = [], je = [];
+  for (const [dx, dy] of [[0, 0], [0, 0.1], [0, -0.1], [0.09, 0], [-0.09, 0]]) for (const f of [0.6, 0.5, 0.72, 0.42]) {
+    const b = voll * f, hh = b * 88 / 63;
+    je.push(kanten(bild, { x: (w - b) / 2 + dx * w, y: (h - hh) / 2 + dy * h, b, h: hh }).slice(0, 4));
+  }
+  for (let n = 0; n < 4; n++) for (const l of je) {
+    const q = l[n];
+    if (q && wahl.length < anzahl && wahl.every((o) => o.reduce((s, v, k) => s + Math.abs(v - q[k]), 0) > 0.06 * (q[2] - q[0]))) wahl.push(q);
+  }
+  return wahl;
+}
+
 /** Karte irgendwo in einem Foto suchen: liefert den passenden Rahmen für erkennen() */
 export function finden(bild, db, maske = null) {
   const { width: w, height: h } = bild, voll = Math.min(w, h * 63 / 88), lagen = [];
