@@ -1,5 +1,9 @@
 import { euro, karteLaden } from './preise.js';
 import * as speicher from './speicher.js';
+import { stueck } from './verkauf.js';
+import { verkaufZeigen } from './verkaufsblatt.js';
+import { gueltig } from './buch.js';
+import { buchAnlegen } from './buchblatt.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -76,7 +80,9 @@ async function umstellen(key, aend) {
   const alt = sammlung.get(key); if (!alt) return null;
   const neu = { ...alt, ...aend }; neu.key = speicher.schluessel(neu);
   const da = neu.key !== key && sammlung.get(neu.key);
-  if (da) neu.menge += da.menge;
+  // Ein selbst gesetzter Verkaufspreis gilt nicht für eine andere Ausführung, Sprache oder einen anderen Zustand
+  if (neu.key !== key && alt.variante !== '?') neu.vpreis = da?.vpreis ?? null;
+  if (da) { neu.verkauf = stueck(alt) + stueck(da); neu.menge += da.menge; }
   await speicher.umbenennen(key, neu);
   sammlung.delete(key); sammlung.set(neu.key, neu);
   return neu;
@@ -157,7 +163,7 @@ function fundZeigen(e, warten, liste) {
     // nur das eben gescannte Exemplar umstellen, nicht schon vorhandene
     const v = liste.find((a) => a.id === b.dataset.v), e0 = sammlung.get(aktuell); if (!e0) return;
     await mengeAendern(aktuell, -1);
-    const n = { ...e0, variante: v.id, varianteName: v.name, preis: v.preis, eigen: null, geprueft: Date.now() };
+    const n = { ...e0, variante: v.id, varianteName: v.name, preis: v.preis, eigen: null, geprueft: Date.now(), verkauf: 0, vpreis: null };
     n.key = speicher.schluessel(n);
     const g = await ablegen(n); aktuell = g.key; fundZeigen(g, null, liste);
   };
@@ -377,6 +383,7 @@ function blattZeigen(html) {
 blatt.onclick = (e) => { if (e.target === blatt) blatt.close(); };
 blatt.onclose = () => {
   if (!$('#sammlung').hidden) sammlungZeigen();
+  else if (!$('#finanzen').hidden) buch.zeigen();
   else if (aktuell && !sammlung.has(aktuell)) leer('Karte in den Rahmen halten.');
   else if (aktuell) fundZeigen(sammlung.get(aktuell));
 };
@@ -400,6 +407,7 @@ async function detail(key, liste) {
     <p class="neben">Cardmarket, Stand ${esc(new Date(p.stand).toLocaleDateString('de-DE'))}. Der Preis gilt über alle Sprachen und Zustände hinweg${p.gemischt ? ' und fasst hier mehrere Auflagen zusammen, zum Beispiel 1. Edition und Unlimited' : ''}.</p>` : ''}
     ${p ? '' : `<label class="eigen neben">Kein Cardmarket-Preis hinterlegt. Eigener Preis in Euro<input id="d-eigen" inputmode="decimal" value="${e.eigen != null ? esc(e.eigen.toFixed(2).replace('.', ',')) : ''}" placeholder="z. B. 12,50"></label>`}
     <div class="zeile">${p?.produkt ? `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${+p.produkt}">Bei Cardmarket ansehen</a>` : `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(`${englisch(e)} ${e.nr.split('/')[0]}`)}">Bei Cardmarket suchen</a>`}
+    <button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
     <button id="d-weg" class="warn">Aus Sammlung entfernen</button></div>`);
   const aendern = async (a) => { const n = await umstellen(key, a); if (aktuell === key) aktuell = n.key; detail(n.key, liste); };
   $('#d-spr').onchange = (x) => { if (!e.asien) merken('sprache', x.target.value); aendern({ sprache: x.target.value }); };
@@ -411,6 +419,8 @@ async function detail(key, liste) {
   };
   $('#d-minus').onclick = async () => { await mengeAendern(key, -1); detail(key, liste); };
   $('#d-plus').onclick = async () => { await mengeAendern(key, 1); detail(key, liste); };
+  $('#d-kauf').onclick = () => buch.formular({ art: 'einkauf' }, sammlung.get(key));
+  $('#d-verk').onclick = () => buch.formular({ art: 'verkauf' }, sammlung.get(key));
   $('#d-weg').onclick = async () => {
     const weg = sammlung.get(key); await mengeAendern(key, -weg.menge); blatt.close(); melden(`${weg.name} entfernt`);
   };
@@ -458,7 +468,7 @@ $('#mehr').onclick = () => {
     <div class="zeile"><button id="m-aus" class="haupt">Sicherung speichern</button><label class="knopf">Sicherung einlesen<input id="m-ein" type="file" accept=".json,application/json" style="position:absolute;width:1px;opacity:0"></label></div>
     <div class="zeile"><button id="m-csv">Als Tabelle (CSV) ausgeben</button></div>
     <p class="neben" style="margin-top:14px">Auf dem iPhone: in Safari über „Teilen“ zum Home-Bildschirm hinzufügen. Sonst kann Safari die Sammlung nach sieben Tagen ohne Besuch löschen. Die App auf dem Home-Bildschirm hat einen eigenen Speicher, also am besten gleich dort anfangen oder die Sicherung dort einlesen.</p>`);
-  $('#m-aus').onclick = () => weitergeben(`kartensammlung-${heute()}.json`, JSON.stringify({ format: 'kartensammlung', version: 1, karten: [...sammlung.values()] }), 'application/json');
+  $('#m-aus').onclick = () => weitergeben(`kartensammlung-${heute()}.json`, JSON.stringify({ format: 'kartensammlung', version: 1, karten: [...sammlung.values()], buchungen: [...buchungen.values()] }), 'application/json');
   $('#m-csv').onclick = () => {
     const z = (t) => { t = String(t ?? ''); return `"${(/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
     const n = (x) => (x == null ? '' : x.toFixed(2).replace('.', ','));
@@ -475,10 +485,27 @@ $('#mehr').onclick = () => {
       // Gleiche Karten nicht doppelt zählen: die größere Anzahl gilt
       const neu = l.map((e) => { const da = sammlung.get(e.key); return da ? { ...da, menge: Math.max(da.menge, e.menge) } : e; });
       await speicher.sichernAlle(neu); neu.forEach((e) => sammlung.set(e.key, e));
-      blatt.close(); melden(`${neu.length} Einträge eingelesen`);
+      const b = (Array.isArray(j.buchungen) ? j.buchungen : []).filter((x) => gueltig(x) && !buchungen.has(x.id));
+      await speicher.buchen(b); b.forEach((x) => buchungen.set(x.id, x));
+      blatt.close(); melden(`${neu.length} Karten${b.length ? ` und ${b.length} Finanzeinträge` : ''} eingelesen`);
     } catch { melden('Das ist keine Sicherung aus dieser App'); }
   };
 };
+
+$('#verkaufen').onclick = () => verkaufZeigen({
+  esc, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, heute, sprachen: SPRACHEN, zustaende: ZUSTAENDE, sammlung: () => sammlung,
+  aendern: async (key, f) => { const neu = { ...sammlung.get(key), ...f }; sammlung.set(key, neu); await speicher.sichern(neu); },
+});
+
+/* ---------- Finanzen ---------- */
+let buchungen = new Map();
+const buch = buchAnlegen({
+  esc, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, sprachen: SPRACHEN, zustaende: ZUSTAENDE, mengeAendern, ablegen,
+  schliessen: () => blatt.close(), buchungen: () => buchungen,
+  aendern: async (key, f) => { const neu = { ...sammlung.get(key), ...f }; sammlung.set(key, neu); await speicher.sichern(neu); },
+  buchen: async (b) => { await speicher.buchen([b]); buchungen.set(b.id, b); speicher.dauerhaft(); },
+  loeschen: async (id) => { await speicher.buchungLoeschen(id); buchungen.delete(id); },
+});
 
 /* ---------- Sammlungsansicht ---------- */
 function sammlungZeigen() {
@@ -504,8 +531,8 @@ $('#sortierung').onchange = sammlungZeigen;
 $('nav').onclick = (e) => {
   const z = e.target.dataset.ziel; if (!z) return;
   for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.ziel === z);
-  $('#scannen').hidden = z !== 'scannen'; $('#sammlung').hidden = z !== 'sammlung';
-  if (z === 'sammlung') { kameraAus(); sammlungZeigen(); preiseAuffrischen(); } else { rahmenSetzen(); kameraAn(); }
+  $('#scannen').hidden = z !== 'scannen'; $('#sammlung').hidden = z !== 'sammlung'; $('#finanzen').hidden = z !== 'finanzen';
+  if (z === 'sammlung') { kameraAus(); sammlungZeigen(); preiseAuffrischen(); } else if (z === 'finanzen') { kameraAus(); buch.zeigen(); } else { rahmenSetzen(); kameraAn(); }
 };
 
 /* ---------- Start ---------- */
@@ -513,6 +540,7 @@ leer('Karte in den Rahmen halten. Sie wird von selbst erkannt und gespeichert.')
 $('#start').hidden = false;
 speicher.alle().then((l) => { sammlung = new Map(l.map((e) => [e.key, e])); if (!$('#sammlung').hidden) sammlungZeigen(); },
   () => melden('Speichern ist in diesem Browser gesperrt, zum Beispiel im privaten Modus.'));
+speicher.buchungen().then((l) => { buchungen = new Map(l.map((b) => [b.id, b])); if (!$('#finanzen').hidden) buch.zeigen(); }, () => {});
 datenLaden().then(() => hinweis(aktiv ? 'Karte in den Rahmen halten' : 'Bereit'), (e) => hinweis(e.message));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 // Beim Zurückkehren aus dem Hintergrund ist die Kamera auf dem iPhone oft beendet

@@ -9,6 +9,8 @@ Web-App, die Pokémonkarten mit der Handykamera erkennt, mit dem Cardmarket-Prei
 - **Erkennen:** Die App vergleicht das Kamerabild auf dem Gerät mit allen bekannten Karten (`daten/`). Kein Foto verlässt das Handy. Erkannte Karten werden sofort gespeichert. Ob eine Karte deutsch, englisch oder japanisch ist, entscheidet ein Vergleich der Schrift mit den Kartenbildern von TCGdex. Bleiben mehrere Sets möglich, fragt die App nach der Nummer.
 - **Preise:** Cardmarket-Trendpreise in Euro, täglich aktualisiert, über die offene Schnittstelle von [TCGdex](https://tcgdex.dev). Sie gelten über alle Sprachen und Zustände hinweg.
 - **Speichern:** Die Sammlung liegt im Browser des Geräts. Unter „Sammlung → Sichern“ gibt es eine Sicherungsdatei und eine CSV-Tabelle.
+- **Verkaufen:** Unter „Sammlung → Verkaufen“ wählst du Karten und Preise. Die App gibt eine Datei für [TCG PowerTools](https://tcgpowertools.com) (dort „Import a file“) und eine nach Sets sortierte Liste aus. Direkt bei Cardmarket einstellen kann sie nicht, weil Cardmarket derzeit keine neuen Zugänge zur Schnittstelle vergibt. Die Abschläge nach Zustand sind eine Faustregel.
+- **Finanzen:** Einkäufe, Verkäufe und Ausgaben eintragen, auch direkt aus den Details einer Karte. Die App rechnet den Gewinn im Jahr aus, verfolgt Sendungen (Dienst, Nummer, Stand, Link zur Sendungsverfolgung), zeigt je Plattform die Grenzen für die Meldung ans Finanzamt und gibt alles als Tabelle aus. Die Einträge sind Teil der Sicherungsdatei.
 - **Neue Karten:** `.github/workflows/kartendaten.yml` ergänzt jede Woche neu erschienene Karten. Von Hand: Actions → „Kartendaten aktualisieren“ → „Run workflow“.
 
 Grenzen:
@@ -23,7 +25,7 @@ Grenzen:
 ```
 npm ci
 npm run datenbank                   # Kartendaten ergänzen
-npm test                            # Preislogik
+npm test                            # Preis- und Verkaufslogik
 node test/erkennung.mjs 100         # Trefferquote mit nachgestellten Fotos
 HOLO=1 node test/erkennung.mjs 100  # dasselbe mit Folienmuster, Schatten und Hülle
 node test/kamera.mjs <id1> <id2>    # Durchlauf im Browser (braucht playwright)

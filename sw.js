@@ -1,7 +1,7 @@
 // App und Kartendaten offline verfügbar halten. Erst das Netz, dann der Speicher;
 // die großen Merkmale tragen ihren Stand in der Adresse und werden nur einmal geladen.
 const LAGER = 'karten-scanner';
-const DATEIEN = ['./', 'app.css', 'js/app.js', 'js/worker.js', 'js/erkennung.js', 'js/preise.js', 'js/speicher.js', 'manifest.webmanifest', 'icons/dex-192.png', 'icons/ohne-bild.svg'];
+const DATEIEN = ['./', 'app.css', 'js/app.js', 'js/worker.js', 'js/erkennung.js', 'js/preise.js', 'js/speicher.js', 'js/verkauf.js', 'js/verkaufsblatt.js', 'js/buch.js', 'js/buchblatt.js', 'manifest.webmanifest', 'icons/dex-192.png', 'icons/ohne-bild.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(LAGER).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

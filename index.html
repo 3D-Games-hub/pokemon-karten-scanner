@@ -39,7 +39,7 @@
 <main id="sammlung" class="ansicht" hidden>
   <header>
     <div><p id="summe">0,00 €</p><p id="anzahl">Noch keine Karten</p></div>
-    <button id="mehr">Sichern</button>
+    <div class="knoepfe"><button id="verkaufen">Verkaufen</button><button id="mehr">Sichern</button></div>
   </header>
   <div id="filter">
     <input id="filtertext" type="search" placeholder="Suchen" aria-label="In der Sammlung suchen">
@@ -54,9 +54,12 @@
   <ul id="liste"></ul>
 </main>
 
+<main id="finanzen" class="ansicht" hidden></main>
+
 <nav>
   <button data-ziel="scannen" aria-current="page">Scannen</button>
   <button data-ziel="sammlung">Sammlung</button>
+  <button data-ziel="finanzen">Finanzen</button>
 </nav>
 
 <dialog id="blatt"><div id="blattinhalt"></div></dialog>
