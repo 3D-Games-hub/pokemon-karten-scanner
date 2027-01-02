@@ -70,21 +70,24 @@ async function datenLaden() {
 
 /* ---------- Sammlung ---------- */
 let sammlung = new Map();
-async function ablegen(e, mehr = 1) {
+// Änderungen laufen nacheinander. Sonst legt eine Preisabfrage einen Eintrag neu an, der gerade umbenannt wird
+let kette = Promise.resolve();
+const nacheinander = (f) => (...a) => { const p = kette.then(() => f(...a)); kette = p.catch(() => {}); return p; };
+const ablegen = nacheinander(async (e, mehr = 1) => {
   const da = sammlung.get(e.key);
   const neu = da ? { ...da, menge: da.menge + mehr, neu: Date.now() } : { ...e, menge: mehr, neu: Date.now() };
   await speicher.sichern(neu); sammlung.set(neu.key, neu);
   return neu;
-}
-async function mengeAendern(key, um) {
+});
+const mengeAendern = nacheinander(async (key, um) => {
   const e = sammlung.get(key); if (!e) return null;
   const neu = { ...e, menge: e.menge + um };
   if (neu.menge < 1) { await speicher.loeschen(key); sammlung.delete(key); return null; }
   await speicher.sichern(neu); sammlung.set(key, neu);
   return neu;
-}
+});
 /** Eintrag ändern; fällt er mit einem vorhandenen zusammen, werden die Mengen addiert */
-async function umstellen(key, aend) {
+const umstellen = nacheinander(async (key, aend) => {
   const alt = sammlung.get(key); if (!alt) return null;
   const neu = { ...alt, ...aend }; neu.key = speicher.schluessel(neu);
   const da = neu.key !== key && sammlung.get(neu.key);
@@ -94,7 +97,7 @@ async function umstellen(key, aend) {
   await speicher.umbenennen(key, neu);
   sammlung.delete(key); sammlung.set(neu.key, neu);
   return neu;
-}
+});
 const eigeneKarte = (e) => e.id.startsWith('eigen:');      // steht nicht in den Kartendaten
 async function preisHolen(key) {
   const e = sammlung.get(key); if (!e) return null;
@@ -706,7 +709,7 @@ async function detail(key, liste) {
     <div class="zeile">${p?.produkt ? `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products?idProduct=${+p.produkt}">Bei Cardmarket ansehen</a>` : `<a class="knopf" target="_blank" rel="noopener" href="https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${encodeURIComponent(suchtext(e))}">Bei Cardmarket suchen</a>`}
     ${eigeneKarte(e) ? '' : '<button id="d-ausgabe">Andere Ausgabe wählen</button>'}<button id="d-kauf">Einkauf eintragen</button><button id="d-verk">Verkauf eintragen</button>
     <button id="d-weg" class="warn">Aus Sammlung entfernen</button></div>${buch.liste(e.id)}`);
-  const aendern = async (a) => { const n = await umstellen(key, a); if (aktuell === key) aktuell = n.key; detail(n.key, liste); };
+  const aendern = async (a) => { const n = await umstellen(key, a); if (!n) { blatt.close(); return; } if (aktuell === key) aktuell = n.key; detail(n.key, liste); };
   const wechseln = async (sprache, waehlen) => {
     $('#d-spr').disabled = true;
     const a = await fuerSprache(e, sprache, waehlen);
@@ -810,7 +813,7 @@ function englischerName(e) {
 $('#verkaufen').onclick = () => verkaufZeigen({
   englisch: englischerName,
   esc, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, heute, sprachen: SPRACHEN, zustaende: ZUSTAENDE, sammlung: () => sammlung,
-  aendern: async (key, f) => { const neu = { ...sammlung.get(key), ...f }; sammlung.set(key, neu); await speicher.sichern(neu); },
+  aendern: nacheinander(async (key, f) => { const alt = sammlung.get(key); if (!alt) return; const neu = { ...alt, ...f }; sammlung.set(key, neu); await speicher.sichern(neu); }),
 });
 
 /* ---------- Finanzen ---------- */
@@ -818,32 +821,42 @@ let buchungen = new Map();
 const buch = buchAnlegen({
   esc, blattZeigen, kopf, weitergeben, melden, merken, gemerkt, sprachen: SPRACHEN, zustaende: ZUSTAENDE, mengeAendern, ablegen,
   schliessen: () => blatt.close(), buchungen: () => buchungen,
-  aendern: async (key, f) => { const neu = { ...sammlung.get(key), ...f }; sammlung.set(key, neu); await speicher.sichern(neu); },
+  aendern: nacheinander(async (key, f) => { const alt = sammlung.get(key); if (!alt) return; const neu = { ...alt, ...f }; sammlung.set(key, neu); await speicher.sichern(neu); }),
   buchen: async (b) => { await speicher.buchen([b]); buchungen.set(b.id, b); speicher.dauerhaft(); },
   loeschen: async (id) => { await speicher.buchungLoeschen(id); buchungen.delete(id); },
 });
 
 /* ---------- Sammlungsansicht ---------- */
-let nurOhnePreis = false;
+let nurOhnePreis = false, nurSprache = '';
 function sammlungZeigen() {
-  const a = [...sammlung.values()], stueck = a.reduce((s, e) => s + e.menge, 0);
-  $('#summe').textContent = euro(a.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0));
-  const ohnePreis = a.filter((e) => wertVon(e) == null).length;
-  $('#anzahl').textContent = stueck ? `${stueck} ${stueck === 1 ? 'Karte' : 'Karten'}${ohnePreis ? `, ${ohnePreis} ohne Preis` : ''}` : 'Noch keine Karten';
+  const a = [...sammlung.values()], zaehlen = (l) => l.reduce((s, e) => s + e.menge, 0);
+  // Auswahl nach Sprache: nur vorhandene, mit Anzahl. Fällt die gewählte weg, wieder alle zeigen
+  const sprachen = Object.keys(SPRACHEN).filter((c) => a.some((e) => e.sprache === c));
+  if (!sprachen.includes(nurSprache)) nurSprache = '';
+  const ns = $('#nursprache');
+  ns.hidden = sprachen.length < 2 && !nurSprache; ns.classList.toggle('an', !!nurSprache);
+  ns.innerHTML = '<option value="">Alle Sprachen</option>' + sprachen.map((c) => `<option value="${c}">Nur ${esc(SPRACHEN[c])} (${zaehlen(a.filter((e) => e.sprache === c))})</option>`).join('');
+  ns.value = nurSprache;
+  // Gesamtpreis und Anzahl gelten für die gewählte Sprache und die Suche
+  const w = glatt($('#filtertext').value);
+  const b = a.filter((e) => (!nurSprache || e.sprache === nurSprache) && glatt(`${e.name} ${e.en} ${e.setName} ${e.nr}`).includes(w)), stueck = zaehlen(b), alle = zaehlen(a);
+  $('#summe').textContent = euro(b.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0));
+  const ohnePreis = b.filter((e) => wertVon(e) == null).length;
+  $('#anzahl').textContent = alle ? `${stueck === alle ? '' : `${stueck} von `}${alle} ${alle === 1 ? 'Karte' : 'Karten'}${ohnePreis ? `, ${ohnePreis} ohne Preis` : ''}` : 'Noch keine Karten';
   $('#auffrischen').hidden = !a.length;
-  if (!ohnePreis) nurOhnePreis = false;      // alle haben einen Preis: wieder die ganze Sammlung zeigen
+  if (!a.some((e) => wertVon(e) == null)) nurOhnePreis = false;      // alle haben einen Preis: wieder die ganze Sammlung zeigen
   const f = $('#ohnepreis');
-  f.hidden = !ohnePreis; f.textContent = `Kein Preis (${ohnePreis})`; f.setAttribute('aria-pressed', nurOhnePreis);
+  f.hidden = !ohnePreis && !nurOhnePreis; f.textContent = `Kein Preis (${ohnePreis})`; f.setAttribute('aria-pressed', nurOhnePreis);
   const st = a.map((e) => e.preis?.stand).filter(Boolean).sort().pop();
   $('#stand').textContent = st ? `Günstigste Angebote („ab“) bei Cardmarket vom ${new Date(st).toLocaleDateString('de-DE')}` : '';
-  const w = glatt($('#filtertext').value), wert = (e) => wertVon(e) ?? -1;
+  const wert = (e) => wertVon(e) ?? -1;
   const ord = {
     neu: (x, y) => y.neu - x.neu, wert: (x, y) => wert(y) - wert(x), name: (x, y) => x.name.localeCompare(y.name, 'de'),
     set: (x, y) => x.setName.localeCompare(y.setName, 'de') || x.nr.localeCompare(y.nr, 'de', { numeric: true }),
   };
   const nachSet = ord.set, reihe = Object.keys(SPRACHEN), art = $('#sortierung').value;
   ord.sprache = (x, y) => reihe.indexOf(x.sprache) - reihe.indexOf(y.sprache) || nachSet(x, y);
-  const l = a.filter((e) => (!nurOhnePreis || wertVon(e) == null) && glatt(`${e.name} ${e.en} ${e.setName} ${e.nr}`).includes(w)).sort(ord[art]);
+  const l = b.filter((e) => !nurOhnePreis || wertVon(e) == null).sort(ord[art]);
   merken('sortierung', art);
   // Überschriften je Sprache und Set mit Anzahl und Wert
   const summe = (f) => { const g = l.filter(f), n = g.reduce((s, e) => s + e.menge, 0); return `<small>${n} ${n === 1 ? 'Karte' : 'Karten'}, ${euro(g.reduce((s, e) => s + e.menge * (wertVon(e) ?? 0), 0))}</small>`; };
@@ -853,10 +866,11 @@ function sammlungZeigen() {
       + (['sprache', 'set'].includes(art) && (neu || e.setName !== v?.setName) ? `<li class="set"><h3>${esc(e.setName)}</h3>${summe((x) => x.setName === e.setName && (art === 'set' || x.sprache === e.sprache))}</li>` : '');
   };
   $('#liste').innerHTML = l.map((e, i) => `${titel(e, l[i - 1])}<li><button data-key="${esc(e.key)}"><img loading="lazy" src="${esc(bildUrl(e.bild))}" alt="">${e.menge > 1 ? `<em>${e.menge}×</em>` : ''}<b>${esc(preisText(e))}</b><span>${esc(e.name)}</span><span>${esc(e.setName)}, ${esc(e.nr)}</span></button></li>`).join('')
-    || `<li class="leer">${a.length ? 'Keine Karte passt zur Suche.' : 'Scanne deine erste Karte, sie erscheint dann hier.'}</li>`;
+    || `<li class="leer">${a.length ? 'Keine Karte passt zur Auswahl.' : 'Scanne deine erste Karte, sie erscheint dann hier.'}</li>`;
 }
 $('#liste').onclick = (e) => { const b = e.target.closest('button'); if (b) detail(b.dataset.key); };
 $('#filtertext').oninput = sammlungZeigen;
+$('#nursprache').onchange = (e) => { nurSprache = e.target.value; sammlungZeigen(); };
 $('#ohnepreis').onclick = () => { nurOhnePreis = !nurOhnePreis; sammlungZeigen(); };
 $('#sortierung').value = gemerkt('sortierung', 'neu'); if (!$('#sortierung').value) $('#sortierung').value = 'neu';
 $('#sortierung').onchange = sammlungZeigen;

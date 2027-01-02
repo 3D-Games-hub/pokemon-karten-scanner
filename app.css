@@ -65,8 +65,10 @@ input[type=search], select { min-height: 44px; border: 1px solid var(--linie); b
 #sammlung header, #finanzen header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #summe { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
-#ohnepreis { margin-top: 10px; }
-#ohnepreis[aria-pressed=true] { background: var(--gelb); color: var(--aufgelb); border-color: transparent; }
+#auswahl { display: flex; gap: 8px; margin-top: 10px; }
+#auswahl select { width: auto; flex: 0 1 auto; }
+#auswahl button { flex: none; }
+#ohnepreis[aria-pressed=true], #nursprache.an { background: var(--gelb); color: var(--aufgelb); border-color: transparent; }
 #anzahl, #stand { color: var(--leise); font-size: 14px; }
 #preisstand { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 #auffrischen { flex: none; }

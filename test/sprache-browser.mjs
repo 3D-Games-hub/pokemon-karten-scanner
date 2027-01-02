@@ -106,6 +106,12 @@ try {
   await s.reload(); await bereit(); await s.click('[data-ziel=sammlung]'); await s.waitForSelector('#ohnepreis', { state: 'hidden' });
   await s.click('#verkaufen'); assert.doesNotMatch(await s.textContent('#v-liste'), /keine Cardmarket-Nummer/); await s.click('[data-zu]'); console.log('Nummer nachgeholt');
 
+  // Nur eine Sprache: Liste, Anzahl und Gesamtpreis gelten für diese Karten, „Alle Sprachen“ stellt alles wieder her
+  const geld = (t) => +t.replace(/[^\d,]/g, '').replace(',', '.'), ges = geld(await wert()), n0 = await s.locator('#liste button').count(), teil = {};
+  for (const c of ['de', 'ja']) { await s.selectOption('#nursprache', c); teil[c] = [geld(await wert()), await s.locator('#liste button').count()]; console.log(await s.textContent('#nursprache option:checked'), await wert(), await s.textContent('#anzahl')); if (c === 'de') await foto('nurdeutsch'); }
+  assert.ok(Math.abs(teil.de[0] + teil.ja[0] - ges) < 0.011); assert.equal(teil.de[1] + teil.ja[1], n0); assert.match(await s.textContent('#anzahl'), / von /);
+  await s.selectOption('#nursprache', ''); assert.equal(geld(await wert()), ges); assert.equal(await s.locator('#liste button').count(), n0);
+
   // Stopp beendet die Kamera und führt zur Sammlung
   await s.click('[data-ziel=scannen]'); await s.waitForSelector('#stopp:not([hidden])'); await foto('stopp'); await s.click('#stopp');
   assert.ok(await s.isVisible('#sammlung')); assert.equal(await s.evaluate(() => document.querySelector('#video').srcObject), null);
